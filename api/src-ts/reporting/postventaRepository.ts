@@ -70,6 +70,21 @@ export interface PostventaFilters {
   /** Cryo.dbo.Empresa.ID_Empresa (same ids as the Reembolsos filter) - see
    * ZAMMAD_EMPRESA_BY_CRYO_EMPRESA_ID. */
   empresaId?: string;
+  /** Logística: the marca segment of the ticket title (see titleSegments) - e.g. "CRYO CELL". */
+  marca?: string;
+  /** Group the by-asunto breakdown by the title's tipo de solicitud instead of the asunto field -
+   * Logística tickets have no asunto (see titleSegments). */
+  asuntoFromTitle?: boolean;
+}
+
+/**
+ * Logística tickets (created by logisticaTicketController.ts) carry no asunto/empresa - their title
+ * is "<Solicitante> - <MARCA> - <Tipo de solicitud>[ - <Zona>] - Solicitud de Logística", so the
+ * marca and tipo are read from it.
+ */
+export function titleSegments(title: string | null): { marca: string | null; tipo: string | null } {
+  const parts = (title ?? '').split(' - ').map((p) => p.trim());
+  return { marca: parts[1] || null, tipo: parts[2] || null };
 }
 
 export interface PostventaSummary {
@@ -174,6 +189,8 @@ function baseQuery(db: Knex, filters: PostventaFilters): Knex.QueryBuilder {
     if (empresa) qb.andWhere('empresa', empresa);
     else qb.andWhereRaw('1 = 0');
   }
+  // LIKE wildcards in the marca are escaped as [x] (SQL Server's bracket syntax).
+  if (filters.marca) qb.andWhere('title', 'like', `% - ${filters.marca.replace(/[%_[]/g, (ch) => `[${ch}]`)} - %`);
   return qb;
 }
 
@@ -197,9 +214,9 @@ export async function getPostventaSummary(db: Knex, filters: PostventaFilters): 
  * ticket - for the owner filter dropdown. Unfiltered by date range deliberately, same as every
  * other dropdown-options query in this app - the dropdown's own option list shouldn't shrink/grow
  * as the caller changes the date filter they're about to apply. */
-export async function getPostventaOwnerOptions(db: Knex): Promise<PostventaOwnerOption[]> {
+export async function getPostventaOwnerOptions(db: Knex, group: string = POSTVENTA_GROUP): Promise<PostventaOwnerOption[]> {
   return db('zammad_tickets')
-    .where('group_name', POSTVENTA_GROUP)
+    .where('group_name', group)
     .whereNot('owner_id', SIN_OWNER_ID)
     .whereNotNull('owner_id')
     .distinct('owner_id', 'owner_name')
@@ -319,15 +336,18 @@ function normalizeAsunto(raw: string | null, group: string, topLevel = false): s
  * - a few hundred rows, no need for a SQL GROUP BY. Sorted descending by count so the chart's
  * biggest categories render first. */
 export async function getPostventaByAsunto(db: Knex, filters: PostventaFilters): Promise<PostventaAsuntoRow[]> {
-  const rows = (await baseQuery(db, filters).select('asunto', 'owner_id', 'owner_name')) as Array<{
+  const rows = (await baseQuery(db, filters).select('asunto', 'title', 'owner_id', 'owner_name')) as Array<{
     asunto: string | null;
+    title: string | null;
     owner_id: string | null;
     owner_name: string | null;
   }>;
 
   const counts = new Map<string, Map<string, number>>();
   for (const row of rows) {
-    const asunto = normalizeAsunto(row.asunto, filters.group ?? POSTVENTA_GROUP, filters.asuntoTopLevel);
+    const asunto = filters.asuntoFromTitle
+      ? (titleSegments(row.title).tipo ?? 'Sin tipo')
+      : normalizeAsunto(row.asunto, filters.group ?? POSTVENTA_GROUP, filters.asuntoTopLevel);
     const agente = !row.owner_id || row.owner_id === SIN_OWNER_ID ? SIN_ASIGNAR_LABEL : ownerLabel(row.owner_name);
     const byAgente = counts.get(asunto) ?? new Map<string, number>();
     byAgente.set(agente, (byAgente.get(agente) ?? 0) + 1);

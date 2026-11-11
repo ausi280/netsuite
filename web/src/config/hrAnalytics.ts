@@ -20,9 +20,13 @@ export interface HrDimensionConfig {
   wide?: boolean;
 }
 
+/** What the HR bar/donut charts actually read from their config - lets non-headcount panels (e.g.
+ * Vacaciones y Ausencias) reuse them without being an HrDimension. */
+export type HrChartConfig = Pick<HrDimensionConfig, 'keyLabel' | 'keyColor' | 'showLegend'>;
+
 const MONTH_FORMATTER = new Intl.DateTimeFormat('es-MX', { month: 'short', year: 'numeric' });
 
-function monthLabel(key: string): string {
+export function monthLabel(key: string): string {
   const [year, month] = key.split('-').map(Number);
   if (!year || !month) return key;
   const label = MONTH_FORMATTER.format(new Date(year, month - 1, 1));
@@ -44,7 +48,7 @@ const CATEGORY_PALETTE = [
   'var(--color-primary-tint3)',
 ];
 
-function categoryColor(_key: string, index: number): string {
+export function categoryColor(_key: string, index: number): string {
   return CATEGORY_PALETTE[index % CATEGORY_PALETTE.length];
 }
 
@@ -55,7 +59,7 @@ function categoryColor(_key: string, index: number): string {
 const STATUS_LABELS: Record<string, string> = { active: 'Activos', inactive: 'Inactivos' };
 const STATUS_COLORS: Record<string, string> = { active: 'var(--color-primary)', inactive: 'var(--color-neutral-800)' };
 
-// Keys are the actual gender_name values synced from Peopleforce/Sesame - Spanish, not "Female"/"Male".
+// Keys are the actual gender_name values synced from PeopleForce - Spanish, not "Female"/"Male".
 const GENDER_COLORS: Record<string, string> = { Femenino: 'var(--color-primary)', Masculino: 'var(--color-neutral-800)' };
 function genderColor(key: string): string {
   return GENDER_COLORS[key] ?? 'var(--color-neutral-300)';

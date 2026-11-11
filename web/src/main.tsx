@@ -12,6 +12,8 @@ import './styles/global.css';
 
 import { createMsalInstance } from './auth/msalConfig';
 import { App } from './App';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
+import { clearReloadFlag, reloadOnceForNewDeploy } from './components/common/chunkReload';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,7 +30,9 @@ function Root() {
   const tree = (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <AppErrorBoundary>
+          <App />
+        </AppErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   );
@@ -44,6 +48,12 @@ function Root() {
   return <MsalProvider instance={msalInstance}>{tree}</MsalProvider>;
 }
 
+// Vite fires this when a lazy page's bundle (or its CSS) can't be preloaded - after a deploy, an
+// open tab still asks for the previous build's file names. Reload once to get the new build.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadOnceForNewDeploy()) event.preventDefault();
+});
+
 async function bootstrap() {
   // msal-browser v3+/msal-react v2+ require the client to be explicitly initialized (and any
   // pending redirect response processed) before loginRedirect/acquireTokenSilent/etc. can be
@@ -54,6 +64,9 @@ async function bootstrap() {
       console.error('[MSAL] handleRedirectPromise failed', error);
     });
   }
+
+  // The app came up fine - let a later deploy auto-reload again.
+  setTimeout(clearReloadFlag, 10000);
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

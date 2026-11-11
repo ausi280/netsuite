@@ -9,7 +9,7 @@ import { ErrorState } from '../components/common/ErrorState';
 import { usePaymentsList } from '../hooks/usePaymentsList';
 import { chargeDomiciled, fetchPaymentsExportCsv } from '../api/reportsApi';
 import { useApiToken } from '../auth/useApiToken';
-import { formatDateTime } from '../utils/format';
+import { formatStoredDateTime } from '../utils/format';
 import { downloadBlob } from '../utils/downloadBlob';
 import { KNOWN_SUBSIDIARY_IDS } from '../config/subsidiaries';
 import type { PaymentRow } from '../api/types';
@@ -219,7 +219,7 @@ export function PaymentsHistoryPage() {
   }
 
   const columns: SimpleColumn<PaymentRow>[] = [
-    { key: 'created_at', header: 'Fecha', render: (r) => formatDateTime(r.created_at) },
+    { key: 'created_at', header: 'Fecha', render: (r) => formatStoredDateTime(r.created_at) },
     { key: 'contract', header: 'Contrato', render: (r) => r.contract_name ?? '—' },
     { key: 'folio_sistema_anterior', header: 'Folio sistema anterior', render: (r) => r.folio_sistema_anterior || '—' },
     { key: 'payment_id', header: 'ID Pago', render: (r) => r.payment_id },

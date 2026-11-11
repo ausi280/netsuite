@@ -10,6 +10,12 @@ const netsuiteService = require('../services/netsuiteService');
 const db = require('../../database');
 const { shiftAnnuityDates, parseNsDate } = require('../services/contractAnnuityShift');
 
+// Body param -> custrecord_cryo_tipodeserv id ('1' Sangre/SCU, '2' Tejido/TCU - same list the reports use).
+const SERVICE_FECHA_FIELDS = [
+  { param: 'fechaProcesamientoSangre', tipo: '1', label: 'Sangre' },
+  { param: 'fechaProcesamientoTejido', tipo: '2', label: 'Tejido' },
+];
+
 class ErpController {
 
   constructor() {
@@ -130,10 +136,22 @@ class ErpController {
 
       const trimmedEspecimenNombre = typeof especimenNombre === 'string' ? especimenNombre.trim() : '';
 
-      if (!fechaNacimiento && !fechaColecta && !trimmedEspecimenNombre) {
+      // Per-service processing dates (custrecord_cryo_fecha_procesoserv lives on each
+      // customrecord_cryo_servicios row, not on the contract) - Sangre and Tejido are processed on
+      // different days, so each is optional and only the ones sent are written.
+      const serviceFechas = SERVICE_FECHA_FIELDS
+        .map((f) => ({ ...f, fecha: req.body[f.param] }))
+        .filter((f) => f.fecha !== undefined && f.fecha !== null && f.fecha !== '');
+
+      const badFecha = serviceFechas.find((f) => !/^\d{4}-\d{2}-\d{2}$/.test(String(f.fecha)));
+      if (badFecha) {
+        return res.status(400).json({ success: false, message: `"${badFecha.param}" must be a "YYYY-MM-DD" date.` });
+      }
+
+      if (!fechaNacimiento && !fechaColecta && !trimmedEspecimenNombre && serviceFechas.length === 0) {
         return res.status(400).json({
           success: false,
-          message: 'Provide at least one of "fechaNacimiento", "fechaColecta" (or "fechaProcesamiento"), or "especimenNombre" to update.',
+          message: 'Provide at least one of "fechaNacimiento", "fechaColecta" (or "fechaProcesamiento"), "especimenNombre", "fechaProcesamientoSangre" or "fechaProcesamientoTejido" to update.',
         });
       }
 
@@ -164,6 +182,31 @@ class ErpController {
           success: false,
           message: `Contract ${resolved.id} has no linked espécimen (custrecord_cryo_especimen) to rename.`,
         });
+      }
+
+      // Look the services up live (a just-created service may not be in the synced DB yet) and
+      // reject a missing one before any write, so a bad request never leaves a half-applied update.
+      let serviceTargets = [];
+      if (serviceFechas.length > 0) {
+        const tipos = serviceFechas.map((f) => f.tipo).join(', ');
+        const services = await netsuiteService.runSuiteQL(
+          `SELECT id, custrecord_cryo_tipodeserv FROM customrecord_cryo_servicios WHERE custrecord_cryo_idcontrato = ${resolved.id} AND isinactive = 'F' AND custrecord_cryo_tipodeserv IN (${tipos})`,
+        );
+
+        const missing = serviceFechas.find((f) => !services.some((s) => String(s.custrecord_cryo_tipodeserv) === f.tipo));
+        if (missing) {
+          return res.status(422).json({
+            success: false,
+            message: `Contract ${resolved.id} has no active ${missing.label} service to set "${missing.param}" on.`,
+          });
+        }
+
+        // A few contracts carry more than one active service of the same type (twins / duplicates) -
+        // the processing date applies to all of them.
+        serviceTargets = serviceFechas.map((f) => ({
+          ...f,
+          ids: services.filter((s) => String(s.custrecord_cryo_tipodeserv) === f.tipo).map((s) => String(s.id)),
+        }));
       }
 
       // Write the user-facing fields FIRST, before touching any partidas.
@@ -201,6 +244,16 @@ class ErpController {
         especimenUpdated = { id: especimenId, nombre: trimmedEspecimenNombre };
       }
 
+      const serviciosUpdated = [];
+      for (const target of serviceTargets) {
+        for (const serviceId of target.ids) {
+          await this.#updateRecordWithRetry('customrecord_cryo_servicios', serviceId, {
+            custrecord_cryo_fecha_procesoserv: target.fecha,
+          });
+          serviciosUpdated.push({ id: serviceId, tipo: target.label, fechaProcesamiento: target.fecha });
+        }
+      }
+
       let warning = null;
 
       if (fechaNacimiento) {
@@ -230,6 +283,7 @@ class ErpController {
         contractId: resolved.id,
         updated,
         ...(especimenUpdated ? { especimenUpdated } : {}),
+        ...(serviciosUpdated.length > 0 ? { serviciosUpdated } : {}),
         ...(warning ? { warning } : {}),
       });
     } catch (error) {
@@ -352,7 +406,7 @@ class ErpController {
       minTimeout: 500,
       factor: 2,
       onFailedAttempt: (error) => {
-        console.warn(`Contract ${contractId} update conflict, retrying (${error.retriesLeft} left)`);
+        console.warn(`${recordType} ${id} update conflict, retrying (${error.retriesLeft} left)`);
       },
     });
   }

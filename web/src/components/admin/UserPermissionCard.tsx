@@ -142,6 +142,14 @@ export function UserPermissionCard({ user }: UserPermissionCardProps) {
             <label className={styles.checkItem}>
               <input
                 type="checkbox"
+                checked={entities.includes('logistica_reporte')}
+                onChange={() => setEntities((prev) => toggle(prev, 'logistica_reporte'))}
+              />
+              Logística (reporte de tickets por estatus)
+            </label>
+            <label className={styles.checkItem}>
+              <input
+                type="checkbox"
                 checked={entities.includes('administracion')}
                 onChange={() => setEntities((prev) => toggle(prev, 'administracion'))}
               />

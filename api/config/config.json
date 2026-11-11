@@ -32,10 +32,8 @@
         "PORT" : 1433,
         "DATABASE" : "CryoCell"
     },
-    "HR_DB" : {
-        "HOST" : "cryoholdco.homeip.net",
-        "PORT" : 1433,
-        "DATABASE" : "DwhCryoholdcoLatam_Prod"
+    "PEOPLEFORCE" : {
+        "URL" : "https://app.peopleforce.io/api/public/v2"
     },
     "ZAMMAD" : {
         "GROUP" : "Operaciones::Logística",
@@ -85,8 +83,12 @@
                 "OTROS_CONTRATO": { "ENABLED": true, "CRON": "0 3,7,11,15,19,23 * * *" },
                 "PE_SERVICIO": { "ENABLED": true, "CRON": "55 2,6,10,14,18,22 * * *" },
                 "FCELLS_CONTRATO": { "ENABLED": true, "CRON": "5 3,7,11,15,19,23 * * *" },
+                "COLOMBIA_CONTRACT": { "ENABLED": true, "CRON": "15 3,7,11,15,19,23 * * *" },
+                "COLOMBIA_CONTRACT_SERVICE": { "ENABLED": true, "CRON": "20 3,7,11,15,19,23 * * *" },
                 "CUSTOMER_ADDRESS": { "ENABLED": true, "CRON": "10 3,7,11,15,19,23 * * *" },
                 "ZAMMAD_TICKET": { "ENABLED": true, "CRON": "*/15 * * * *" },
+                "PEOPLEFORCE_EMPLOYEE": { "ENABLED": true, "CRON": "35 * * * *" },
+                "PEOPLEFORCE_LEAVE_REQUEST": { "ENABLED": true, "CRON": "40 * * * *" },
                 "PAYMENT_INVOICE_LINK": { "ENABLED": true, "CRON": "*/30 * * * *" },
                 "LEAD": { "ENABLED": true, "CRON": "15 3,7,11,15,19,23 * * *" },
                 "CURRENCY": { "ENABLED": true, "CRON": "25 3,7,11,15,19,23 * * *" },

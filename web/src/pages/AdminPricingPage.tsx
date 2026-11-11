@@ -79,11 +79,12 @@ function PricingDiscountRow({ row }: { row: PricingRow }) {
   );
 }
 
-/** Super-admin-only screen (backend 403s anyone else) - app_pricing's discount per number of years. */
+/** Restricted screen - only the API's named-people allowlist (canManagePricing; backend 403s anyone
+ * else, super admins included) - app_pricing's discount per number of years. */
 export function AdminPricingPage() {
   const { data: entities, isLoading: entitiesLoading } = useEntities();
-  const isAdmin = Boolean(entities?.isAdmin);
-  const { data: rows, isLoading, isError, error, refetch } = usePricing(isAdmin);
+  const canManage = Boolean(entities?.canManagePricing);
+  const { data: rows, isLoading, isError, error, refetch } = usePricing(canManage);
 
   return (
     <AppShell breadcrumbs={[{ label: 'Reportes', to: '/' }, { label: 'Descuentos por años' }]}>
@@ -91,12 +92,12 @@ export function AdminPricingPage() {
         <h1 className={styles.title}>Descuentos por años</h1>
         <p className={styles.subtitle}>Descuento aplicado según los años contratados. Solo se puede modificar el descuento (de 0 a {MAX_DISCOUNT}%) y las notas.</p>
       </div>
-      {entitiesLoading || (isAdmin && isLoading) ? <LoadingState label="Cargando descuentos..." /> : null}
-      {!entitiesLoading && !isAdmin ? <EmptyState message="Solo un super administrador puede ver esta pantalla." /> : null}
-      {isAdmin && isError ? (
+      {entitiesLoading || (canManage && isLoading) ? <LoadingState label="Cargando descuentos..." /> : null}
+      {!entitiesLoading && !canManage ? <EmptyState message="No tienes permiso para ver esta pantalla." /> : null}
+      {canManage && isError ? (
         <ErrorState message={error instanceof Error ? error.message : 'No se pudieron cargar los descuentos.'} onRetry={() => refetch()} />
       ) : null}
-      {isAdmin && rows ? (
+      {canManage && rows ? (
         rows.length > 0 ? (
           <section className={`${chartStyles.chartCard} ${styles.card}`}>
             <table className={chartStyles.table}>

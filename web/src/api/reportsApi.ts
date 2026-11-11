@@ -1,6 +1,8 @@
 import { apiFetch, apiFetchBlob } from './apiClient';
 import type {
   AdministracionReport,
+  AnualidadesReport,
+  AnualidadesFlujoReport,
   AdminUserSummary,
   ApiSuccess,
   ChargeDomiciledRequest,
@@ -27,11 +29,16 @@ import type {
   EntitySummary,
   HrAnalyticsResponse,
   HrBreakdownRow,
+  HrDailyResponse,
+  HrDailyRow,
   HrDimension,
+  HrLeaveReport,
+  HrLeaveResponse,
   HrSummary,
   HrSummaryResponse,
   ContractNetSuiteNotesResponse,
   LogisticaTicketResponse,
+  LogisticaContractOption,
   MarketingReportResponse,
   NetSuiteNote,
   NotaCobranza,
@@ -56,6 +63,8 @@ import type {
   PostventaSummaryResponse,
   PostventaTicketRow,
   PostventaTicketsResponse,
+  LogisticaReportResponse,
+  LogisticaReportOptionsResponse,
   ProspectoRow,
   MarketingLeadsResponse,
   ProspectosResponse,
@@ -102,7 +111,9 @@ export interface EntitiesResult {
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
   canAccessPostventa: boolean;
+  canAccessLogisticaReporte: boolean;
   canAccessAdministracion: boolean;
+  canManagePricing: boolean;
 }
 
 export interface EntityRowsParams {
@@ -137,21 +148,39 @@ export async function fetchEntities(token: string | null): Promise<EntitiesResul
     canAccessProspectos: result.canAccessProspectos,
     canAccessCobranzaCommissions: result.canAccessCobranzaCommissions,
     canAccessPostventa: result.canAccessPostventa,
+    canAccessLogisticaReporte: Boolean(result.canAccessLogisticaReporte),
     canAccessAdministracion: Boolean(result.canAccessAdministracion),
+    canManagePricing: Boolean(result.canManagePricing),
   };
 }
 
+/** Reporte Administración - anualidades by due-month cosecha and country, months as YYYY-MM. */
+export async function fetchAnualidadesReport(token: string | null, from: string, to: string): Promise<AnualidadesReport> {
+  const query = new URLSearchParams({ from, to });
+  const result = await apiFetch<{ success: boolean; data: AnualidadesReport }>(`/reports/administracion/anualidades?${query.toString()}`, { token });
+  return result.data;
+}
+
+/** Reporte Administración - anualidades that start / are charged / end per month and country. */
+export async function fetchAnualidadesFlujoReport(token: string | null, from: string, to: string): Promise<AnualidadesFlujoReport> {
+  const query = new URLSearchParams({ from, to });
+  const result = await apiFetch<{ success: boolean; data: AnualidadesFlujoReport }>(`/reports/administracion/anualidades/flujo?${query.toString()}`, { token });
+  return result.data;
+}
+
 export interface AdministracionReportParams {
-  month: number;
-  year: number;
+  /** Empty = since the beginning (everything stored as of `to`). */
+  from: string;
+  to: string;
   churnFrom?: string;
   churnTo?: string;
 }
 
-/** Reporte Administración - storage counts as of the month's last day plus abandonment over the
- * churn range (defaults server-side to Jan 1st of the year through that same day). */
+/** Reporte Administración - storage counts for servicios dated within [from, to] plus abandonment
+ * over the churn range (defaults server-side to Jan 1st of `to`'s year through `to`). */
 export async function fetchAdministracionReport(token: string | null, params: AdministracionReportParams): Promise<AdministracionReport> {
-  const query = new URLSearchParams({ month: String(params.month), year: String(params.year) });
+  const query = new URLSearchParams({ to: params.to });
+  if (params.from) query.set('from', params.from);
   if (params.churnFrom) query.set('churnFrom', params.churnFrom);
   if (params.churnTo) query.set('churnTo', params.churnTo);
   const result = await apiFetch<{ success: boolean; data: AdministracionReport }>(`/reports/administracion?${query.toString()}`, { token });
@@ -246,6 +275,45 @@ export async function fetchPostventaTickets(token: string | null, params: Postve
 export async function fetchPostventaExportCsv(token: string | null, params: PostventaFiltersParams): Promise<Blob> {
   const query = postventaQueryParams(params);
   return apiFetchBlob(`/reports/postventa/export?${query.toString()}`, { token });
+}
+
+/** Reporte de tickets de Logística - same filters as Postventa's, with marca instead of empresa. */
+export interface LogisticaReportParams {
+  dateFrom?: string;
+  dateTo?: string;
+  ownerId?: string;
+  marca?: string;
+}
+
+function logisticaQueryParams(params: LogisticaReportParams): URLSearchParams {
+  const query = new URLSearchParams();
+  if (params.dateFrom) query.set('dateFrom', params.dateFrom);
+  if (params.dateTo) query.set('dateTo', params.dateTo);
+  if (params.ownerId) query.set('ownerId', params.ownerId);
+  if (params.marca) query.set('marca', params.marca);
+  return query;
+}
+
+export async function fetchLogisticaReport(token: string | null, params: LogisticaReportParams): Promise<LogisticaReportResponse> {
+  return apiFetch<LogisticaReportResponse>(`/reports/logistica/reporte?${logisticaQueryParams(params).toString()}`, { token });
+}
+
+export async function fetchLogisticaReportOptions(token: string | null): Promise<LogisticaReportOptionsResponse> {
+  return apiFetch<LogisticaReportOptionsResponse>('/reports/logistica/reporte/opciones', { token });
+}
+
+export async function fetchLogisticaTickets(
+  token: string | null,
+  params: LogisticaReportParams & { page: number; pageSize: number },
+): Promise<PostventaTicketsResponse> {
+  const query = logisticaQueryParams(params);
+  query.set('page', String(params.page));
+  query.set('pageSize', String(params.pageSize));
+  return apiFetch<PostventaTicketsResponse>(`/reports/logistica/reporte/tickets?${query.toString()}`, { token });
+}
+
+export async function fetchLogisticaExportCsv(token: string | null, params: LogisticaReportParams): Promise<Blob> {
+  return apiFetchBlob(`/reports/logistica/reporte/export?${logisticaQueryParams(params).toString()}`, { token });
 }
 
 /** Same date range as the Postventa tickets filter (on the reembolso's incidencia date) - the
@@ -401,7 +469,7 @@ export async function fetchPartidaAnalytics(
   return result.data;
 }
 
-/** Admin-only: total/active/inactive headcount from the Peopleforce/Sesame HR data warehouse. 403s for a non-admin caller. */
+/** Admin-only: total/active/inactive headcount from PeopleForce (peopleforce_employees). 403s for a non-admin caller. */
 export async function fetchHrSummary(token: string | null): Promise<HrSummary> {
   const result = await apiFetch<HrSummaryResponse>('/reports/hr/summary', { token });
   return result.data;
@@ -412,6 +480,18 @@ export async function fetchHrAnalytics(token: string | null, dimension: HrDimens
   const result = await apiFetch<HrAnalyticsResponse>(`/reports/hr/analytics?dimension=${dimension}&activeOnly=${activeOnly}`, {
     token,
   });
+  return result.data;
+}
+
+/** Admin-only: vacations and other leave from PeopleForce for one year (see HrLeaveReport). */
+export async function fetchHrLeave(token: string | null, year: number): Promise<HrLeaveReport> {
+  const result = await apiFetch<HrLeaveResponse>(`/reports/hr/leave?year=${year}`, { token });
+  return result.data;
+}
+
+/** Admin-only: active headcount and people on leave per day over the last `days` days. */
+export async function fetchHrDaily(token: string | null, days: number): Promise<HrDailyRow[]> {
+  const result = await apiFetch<HrDailyResponse>(`/reports/hr/daily?days=${days}`, { token });
   return result.data;
 }
 
@@ -426,6 +506,13 @@ export async function submitLogisticaTicket(token: string | null, formData: Form
     body: formData,
   });
   return { ticket: result.ticket, message: result.message };
+}
+
+/** Mexican contracts matching every word of q (folio, contract name, titular or padre) - for the
+ * Logística Recolección contract picker. */
+export async function searchLogisticaContracts(token: string | null, q: string): Promise<LogisticaContractOption[]> {
+  const result = await apiFetch<ApiSuccess<LogisticaContractOption[]>>(`/reports/logistica/contratos?q=${encodeURIComponent(q)}`, { token });
+  return result.data;
 }
 
 /** Admin-only: every registered user (auto-provisioned on first login) and their current access. 403s for a non-admin caller. */

@@ -88,6 +88,19 @@ export function formatDateTime(value: unknown): string {
   return date ? dateTimeFormatter.format(date) : '—';
 }
 
+const STORED_DATETIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/;
+
+/** For datetime columns whose DB value is ALREADY local (Mexico City) wall-clock time, e.g.
+ * app_payments.created_at: the mssql driver ships it as "…Z", so formatDateTime would shift it by
+ * the browser's UTC offset. This prints the stored digits as-is, same "DD/MM/YYYY, HH:mm" shape. */
+export function formatStoredDateTime(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const match = STORED_DATETIME.exec(value instanceof Date ? value.toISOString() : String(value));
+  if (!match) return formatDateTime(value);
+  const [, year, month, day, hour, minute] = match;
+  return `${day}/${month}/${year}, ${hour}:${minute}`;
+}
+
 export function formatBoolean(value: unknown, inverted = false): string {
   const truthy = isTruthy(value);
   const displayValue = inverted ? !truthy : truthy;

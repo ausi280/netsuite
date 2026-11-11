@@ -15,7 +15,8 @@ router.route('/contracts/fechas')
             .post(apiKeyAuth, erpController.updateContractFechas);
 
 // Same handler, same body params (contractId/contractName, fechaNacimiento, fechaColecta/
-// fechaProcesamiento, especimenNombre) - just a PATCH-verb alias at a clearer URL.
+// fechaProcesamiento, especimenNombre, fechaProcesamientoSangre, fechaProcesamientoTejido) - just a
+// PATCH-verb alias at a clearer URL.
 router.route('/contracts/update')
             .patch(apiKeyAuth, erpController.updateContractFechas);
 

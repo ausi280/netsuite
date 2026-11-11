@@ -3,6 +3,7 @@ import knex from '../db/connection';
 import { paramString } from './controller';
 import { listEntityConfigs } from './entityRegistry';
 import { PermissionsRepository } from './permissionsRepository';
+import { isSensitiveActionAllowed } from './auth/sensitiveActions';
 import type { PermissionKey } from './types';
 
 const permissionsRepository = new PermissionsRepository(knex);
@@ -24,6 +25,7 @@ const VALID_ENTITY_KEYS = new Set<string>([
   'cobranza_goals',
   'marketing_inputs',
   'postventa',
+  'logistica_reporte',
   'administracion',
 ]);
 
@@ -74,12 +76,21 @@ export async function updateUserPermissions(req: Request, res: Response): Promis
   res.status(200).json({ success: true });
 }
 
+/** Pricing is NOT gated by isAdmin - only the named people in sensitiveActions.ts may see or edit it. */
+function requirePricingAccess(req: Request, res: Response): boolean {
+  if (!isSensitiveActionAllowed(req.auditUser?.username)) {
+    res.status(403).json({ success: false, message: 'No tienes permiso para modificar los descuentos.' });
+    return false;
+  }
+  return true;
+}
+
 const MAX_PRICING_DISCOUNT = 50;
 const MAX_PRICING_NOTAS_LENGTH = 1000;
 
 /** GET /api/reports/admin/pricing — app_pricing rows, only what the screen shows (years, discount %, notas). */
 export async function listPricing(req: Request, res: Response): Promise<void> {
-  if (!requireAdmin(req, res)) return;
+  if (!requirePricingAccess(req, res)) return;
 
   const rows: Array<{ id: number; years: number; discount: string | number | null; notas: string | null }> = await knex('app_pricing')
     .select('id', 'years', 'discount', 'notas')
@@ -90,7 +101,7 @@ export async function listPricing(req: Request, res: Response): Promise<void> {
 
 /** PATCH /api/reports/admin/pricing/:id — body: { discount, notas }. The only editable columns: discount (percentage 0-50) and notas (free text, empty = null). */
 export async function updatePricingDiscount(req: Request, res: Response): Promise<void> {
-  if (!requireAdmin(req, res)) return;
+  if (!requirePricingAccess(req, res)) return;
 
   const id = Number(paramString(req.params.id));
   const body = (req.body ?? {}) as { discount?: unknown; notas?: unknown };

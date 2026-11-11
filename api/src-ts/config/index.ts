@@ -34,11 +34,16 @@ const DEFAULT_CRON: Record<SyncEntityName, string> = {
   peServicio: '55 2,6,10,14,18,22 * * *',
   otrosContrato: '0 3,7,11,15,19,23 * * *',
   fcellsContrato: '5 3,7,11,15,19,23 * * *',
+  colombiaContract: '15 3,7,11,15,19,23 * * *',
+  colombiaContractService: '20 3,7,11,15,19,23 * * *',
   customerAddress: '10 3,7,11,15,19,23 * * *',
   // Zammad tickets aren't a NetSuite entity and don't share this batch's 4-hour cadence - a
   // helpdesk ticket's state is live, support-facing data, so it syncs every 15 minutes per
   // explicit instruction, independent of the ERP batches above.
   zammadTicket: '*/15 * * * *',
+  // PeopleForce (HR) - not NetSuite either; a full pull of employees and leave requests, hourly.
+  peopleforceEmployee: '35 * * * *',
+  peopleforceLeaveRequest: '40 * * * *',
   // NetSuite's native payment-to-invoice application links (nexttransactionlink) - a cheap,
   // low-churn relationship once a payment settles, so it doesn't need this batch's cadence either;
   // every 30 minutes keeps cobranzaCommissionsRepository.ts's "was this invoice paid" check
@@ -103,8 +108,12 @@ function buildSyncConfig(raw: Partial<ErpSyncConfig> | undefined): ErpSyncConfig
     OTROS_CONTRATO: mergeEntityConfig('otrosContrato', raw?.OTROS_CONTRATO),
     PE_SERVICIO: mergeEntityConfig('peServicio', raw?.PE_SERVICIO),
     FCELLS_CONTRATO: mergeEntityConfig('fcellsContrato', raw?.FCELLS_CONTRATO),
+    COLOMBIA_CONTRACT: mergeEntityConfig('colombiaContract', raw?.COLOMBIA_CONTRACT),
+    COLOMBIA_CONTRACT_SERVICE: mergeEntityConfig('colombiaContractService', raw?.COLOMBIA_CONTRACT_SERVICE),
     CUSTOMER_ADDRESS: mergeEntityConfig('customerAddress', raw?.CUSTOMER_ADDRESS),
     ZAMMAD_TICKET: mergeEntityConfig('zammadTicket', raw?.ZAMMAD_TICKET),
+    PEOPLEFORCE_EMPLOYEE: mergeEntityConfig('peopleforceEmployee', raw?.PEOPLEFORCE_EMPLOYEE),
+    PEOPLEFORCE_LEAVE_REQUEST: mergeEntityConfig('peopleforceLeaveRequest', raw?.PEOPLEFORCE_LEAVE_REQUEST),
     PAYMENT_INVOICE_LINK: mergeEntityConfig('paymentInvoiceLink', raw?.PAYMENT_INVOICE_LINK),
     LEAD: mergeEntityConfig('lead', raw?.LEAD),
     CURRENCY: mergeEntityConfig('currency', raw?.CURRENCY),
@@ -210,38 +219,6 @@ export function getLegacyDbConfig(): LegacyDbConfig {
   };
 }
 
-export interface HrDbConfig {
-  host: string;
-  port: number;
-  database: string;
-  user: string;
-  password: string;
-}
-
-/**
- * Reads HR_DB from config/env.json (host/port/database are non-secret defaults from
- * config.json; user/password are the gitignored secret overlay) - the Peopleforce/Sesame HR
- * data warehouse (DwhCryoholdcoLatam_Prod), queried read-only for the HR Report page. Confirmed
- * on the same SQL Server instance as LEGACY_DB, using the same login (which already has SELECT
- * on this database) - kept as its own config block anyway, matching the one-block-per-database
- * convention, so a future least-privilege login swap only touches config/env.json.
- * Lazily read (not part of loadConfig/getConfig) since only the reporting API's HR routes need it.
- */
-export function getHrDbConfig(): HrDbConfig {
-  const raw = legacyConfig.env && legacyConfig.env.HR_DB;
-  if (!raw || !raw.HOST || !raw.DATABASE || !raw.USER || !raw.PASSWORD) {
-    throw new Error('Missing HR_DB configuration (HOST/DATABASE/USER/PASSWORD) in config/env.json.');
-  }
-
-  return {
-    host: raw.HOST,
-    port: raw.PORT || 1433,
-    database: raw.DATABASE,
-    user: raw.USER,
-    password: raw.PASSWORD,
-  };
-}
-
 export interface ZammadConfig {
   relayUrl: string;
   relaySecret: string;
@@ -305,6 +282,26 @@ export function getZammadDirectConfig(): ZammadDirectConfig {
   }
 
   return { mode, url, token, fallbackToRelay: raw.FALLBACK_TO_RELAY !== false, group: raw.GROUP };
+}
+
+export interface PeopleforceConfig {
+  /** Public API base, e.g. https://app.peopleforce.io/api/public/v2 (no trailing slash). */
+  url: string;
+  apiKey: string;
+}
+
+/**
+ * Reads PEOPLEFORCE from config/env.json (URL is a non-secret default from config.json; API_KEY is
+ * the gitignored secret overlay). Lazily read like getZammadConfig - bootstrap() skips the
+ * PeopleForce syncs when it's missing instead of failing every other entity.
+ */
+export function getPeopleforceConfig(): PeopleforceConfig {
+  const raw = legacyConfig.env && legacyConfig.env.PEOPLEFORCE;
+  if (!raw || !raw.URL || !raw.API_KEY) {
+    throw new Error('Missing PEOPLEFORCE configuration (URL/API_KEY) in config/env.json.');
+  }
+
+  return { url: String(raw.URL).replace(/\/+$/, ''), apiKey: String(raw.API_KEY) };
 }
 
 export * from './types';

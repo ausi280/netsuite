@@ -69,6 +69,7 @@ export type PermissionKey =
   | 'cobranza_goals'
   | 'marketing_inputs'
   | 'postventa'
+  | 'logistica_reporte'
   | 'administracion';
 
 export interface SortConfig {

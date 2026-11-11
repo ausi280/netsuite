@@ -157,6 +157,32 @@ export const entityColumns: Record<ReportEntityKey, EntityColumnConfig> = {
     ],
     defaultSort: { sortBy: 'lastmodifieddate_dt', sortDir: 'desc' },
   },
+  // Same columns the API's ENTITY_REGISTRY lists for these two (api/src-ts/reporting/entityRegistry.ts).
+  medicos: {
+    label: 'Médicos',
+    columns: [
+      { key: 'name', header: 'Nombre', sortable: true },
+      { key: 'custrecord_cryo_telefonomedico', header: 'Teléfono' },
+      { key: 'custrecord_cryo_correomedico', header: 'Correo' },
+      { key: 'custrecord_cryo_ciudadmedico', header: 'Ciudad' },
+      { key: 'custrecord_cryo_subsidiariamedico', header: 'Subsidiaria', format: 'subsidiary' },
+      { key: 'isinactive', header: 'Activo', format: 'boolean-inverted' },
+      { key: 'lastmodifieddate_dt', header: 'Última Modificación', format: 'datetime', sortable: true },
+    ],
+    defaultSort: { sortBy: 'lastmodifieddate_dt', sortDir: 'desc' },
+  },
+  'medicos-colombia': {
+    label: 'Médicos (Colombia)',
+    columns: [
+      { key: 'name', header: 'Nombre', sortable: true },
+      { key: 'custrecord_cryo_ciudadmedicos', header: 'Ciudad' },
+      { key: 'custrecord_cryo_tipodocumento', header: 'Tipo Documento' },
+      { key: 'custrecord_cryo_numdocumento', header: 'No. Documento' },
+      { key: 'isinactive', header: 'Activo', format: 'boolean-inverted' },
+      { key: 'lastmodifieddate_dt', header: 'Última Modificación', format: 'datetime', sortable: true },
+    ],
+    defaultSort: { sortBy: 'lastmodifieddate_dt', sortDir: 'desc' },
+  },
   'fiscal-updates': {
     label: 'Actualizaciones Fiscales',
     idColumn: 'id',
@@ -291,6 +317,8 @@ export const entityOrder: ReportEntityKey[] = [
   'partidas',
   'services',
   'serial-numbers',
+  'medicos',
+  'medicos-colombia',
   'fiscal-updates',
   'payments',
   'vendors',

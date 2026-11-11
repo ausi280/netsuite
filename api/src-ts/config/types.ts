@@ -25,8 +25,12 @@ export type SyncEntityName =
   | 'otrosContrato'
   | 'peServicio'
   | 'fcellsContrato'
+  | 'colombiaContract'
+  | 'colombiaContractService'
   | 'customerAddress'
   | 'zammadTicket'
+  | 'peopleforceEmployee'
+  | 'peopleforceLeaveRequest'
   | 'paymentInvoiceLink'
   | 'lead'
   | 'currency'
@@ -72,8 +76,12 @@ export interface ErpSyncConfig {
   OTROS_CONTRATO: EntitySyncConfig;
   PE_SERVICIO: EntitySyncConfig;
   FCELLS_CONTRATO: EntitySyncConfig;
+  COLOMBIA_CONTRACT: EntitySyncConfig;
+  COLOMBIA_CONTRACT_SERVICE: EntitySyncConfig;
   CUSTOMER_ADDRESS: EntitySyncConfig;
   ZAMMAD_TICKET: EntitySyncConfig;
+  PEOPLEFORCE_EMPLOYEE: EntitySyncConfig;
+  PEOPLEFORCE_LEAVE_REQUEST: EntitySyncConfig;
   PAYMENT_INVOICE_LINK: EntitySyncConfig;
   LEAD: EntitySyncConfig;
   CURRENCY: EntitySyncConfig;

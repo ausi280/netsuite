@@ -17,6 +17,7 @@ import { CobranzaCommissionsPage } from './pages/CobranzaCommissionsPage';
 import { CobranzaGoalsPage } from './pages/CobranzaGoalsPage';
 import { CobranzaIncentivesPage } from './pages/CobranzaIncentivesPage';
 import { PostventaReportPage } from './pages/PostventaReportPage';
+import { LogisticaReportPage } from './pages/LogisticaReportPage';
 import { NotasReportPage } from './pages/NotasReportPage';
 import { ContratosReportPage } from './pages/ContratosReportPage';
 import { CommissionLevelsPage } from './pages/CommissionLevelsPage';
@@ -253,6 +254,16 @@ export function App() {
                 <Suspense fallback={<LoadingState label="Cargando HR Report..." />}>
                   <HrReportPage />
                 </Suspense>
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/logistica/reporte"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <LogisticaReportPage />
               </PageTransition>
             </RequireAuth>
           }

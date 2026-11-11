@@ -22,6 +22,8 @@ const MARCA_TIPOS: Record<string, string[]> = {
 // body string per subform, same convention the original PHP prototype used.
 const FIELD_LABELS: Record<string, string> = {
   id_cliente: 'Id Cliente',
+  // NetSuite contract picked in the Recolección contract search (logisticaContractSearch.ts).
+  contrato_netsuite: 'Contrato NetSuite',
   zona: 'Zona',
   // Known address picked in the form (web/src/config/logisticaDirecciones.ts), e.g. "Ingenes / Toluca".
   remitente_sede: 'Remitente - Sede',

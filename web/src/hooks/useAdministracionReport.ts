@@ -7,7 +7,7 @@ export function useAdministracionReport(params: AdministracionReportParams) {
   const { getAccessToken } = useApiToken();
 
   return useQuery({
-    queryKey: ['administracion-report', params.month, params.year, params.churnFrom, params.churnTo],
+    queryKey: ['administracion-report', params.from, params.to, params.churnFrom, params.churnTo],
     queryFn: async () => {
       const token = await getAccessToken();
       return fetchAdministracionReport(token, params);

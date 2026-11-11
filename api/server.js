@@ -89,8 +89,22 @@ if (env.SERVICES) {
 
 const frontendDist = path.join(__dirname, 'public');
 if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
-    app.use(express.static(frontendDist));
+    // Vite's hashed bundles (assets/*-<hash>.js) never change once built - cache them for a year.
+    // index.html must always be revalidated, or a browser keeps pointing at bundles a later deploy
+    // already deleted.
+    app.use(express.static(frontendDist, {
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+            else if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        },
+    }));
+    // A missing bundle (an old hash, from a tab opened before the last deploy) must be a real 404 -
+    // answering with index.html made the browser try to run HTML as JavaScript, and the page went blank.
+    app.get(/^\/assets\//, (req, res) => {
+        res.status(404).end();
+    });
     app.get(/^\/(?!api\/).*/, (req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(frontendDist, 'index.html'));
     });
 } else {

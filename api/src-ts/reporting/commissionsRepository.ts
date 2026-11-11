@@ -33,13 +33,14 @@ import { getAllLevelTiers, resolveCommissionPercentage } from './commissionTiers
  *
  * Separately, a contract with MORE THAN ONE distinct año of "Anualidad" partidas (i.e. it has
  * renewed/prepaid storage for more than one future year, not just its initial year) pays a flat
- * $100 bonus ($250 from October 2026, except Sangre-only packages - see anualidadBonusPerYear) for EACH of those distinct años - the threshold is about how many YEARS the contract
- * has, not how many service-type Anualidad lines exist within a given year (e.g. a year billed with
- * both SCU and TCU anualidad lines is still a single $100 for that year, not $100 each - grouped by
- * año for display). A contract with only a single distinct año of Anualidad partidas doesn't pay at
- * all yet - it takes more than one año on file to count as a real multi-year renewal worth a bonus
- * (e.g. a package pre-generating 10 future años' worth of Anualidad lines at sale time pays $100 x
- * 10, since all 10 distinct años qualify once there's more than one). "Procesamiento" partidas are a
+ * $100 bonus ($250 from October 2026, except Sangre-only packages - see anualidadBonusPerYear) per
+ * paid año - the count is about how many YEARS the contract has, not how many service-type Anualidad
+ * lines exist within a given year (e.g. a year billed with both SCU and TCU anualidad lines is still
+ * a single $100 for that year, not $100 each - grouped by año for display). From October 2026 only
+ * package lengths of 3, 5, 10, 20 or 30 años pay: a contract pays the nearest of those at or below
+ * its distinct años (its first 5 of 6 años, its first 3 of 4), and 1-2 años pay nothing; earlier
+ * months pay every año once there's more than one - see anualidadPaidYears.
+ * "Procesamiento" partidas are a
  * different charge (the one-time processing sale itself, already covered by the services total
  * above) and never count toward this bonus. Otros Contratos have no partidas of their own, so no
  * anualidad bonus applies to them either.
@@ -90,6 +91,16 @@ const SPECIAL_BONUS_RATE = 3; // percent, of the contract's full services total
 const ANUALIDAD_BONUS_PER_YEAR = 100;
 const ANUALIDAD_BONUS_PER_YEAR_FROM_2026_10 = 250;
 const TIPO_SANGRE = '1';
+// From October 2026 (by report month) only these package lengths pay the anualidad bonus - a
+// contract pays the nearest tier at or below its distinct años (6 años pays 5, 4 pays 3), and fewer
+// than 3 años pays nothing (per explicit instruction). Earlier months pay every año once there's
+// more than one.
+const ANUALIDAD_PAID_YEAR_TIERS = [30, 20, 10, 5, 3];
+
+function anualidadPaidYears(distinctYears: number, month: number, year: number): number {
+  if (year * 100 + month < 202610) return distinctYears > 1 ? distinctYears : 0;
+  return ANUALIDAD_PAID_YEAR_TIERS.find((tier) => tier <= distinctYears) ?? 0;
+}
 
 /** `services` = the contract's active services, paid or not (what was sold - same set tipoServicio uses). */
 function anualidadBonusPerYear(month: number, year: number, services: ServiceRow[]): number {
@@ -143,8 +154,8 @@ export interface ContractCommission {
   id_contrato_cryoweb: number | null;
   /** Package as service types, e.g. "S+T+ADN" - see tipoServicio. */
   tipo_servicio: string | null;
-  /** Multi-year package: how many años of Anualidad it carries - anualidades.length, so 0 for a
-   * contract with a single año (same "more than one año" rule as the anualidad bonus). */
+  /** Multi-year package: how many distinct años of Anualidad it carries, 0 for a single año. Can be
+   * more than anualidades.length - only the tier años are paid (see anualidadPaidYears). */
   anios_anticipados: number;
   /** Pagado services only (see custrecord_cryo_statuspagoserv) - an active service with any other
    * payment status is excluded here (and from total_servicios), never shown as if it counted. */
@@ -552,6 +563,7 @@ function buildContractCommission(
   docsComplete: boolean,
   idContratoCryoWeb: number | null,
   anualidadBonus: number,
+  anualidadPaidYearCount: (distinctYears: number) => number,
 ): ContractCommission {
   // `services` now holds every ACTIVE service regardless of payment status (see
   // ServiceRow.custrecord_cryo_statuspagoserv) - the displayed breakdown (serviceLines) stays
@@ -593,17 +605,14 @@ function buildContractCommission(
     const anio = partida.custrecord_cryo_aniopartida ?? 'N/A';
     anualidadByYear.set(anio, (anualidadByYear.get(anio) ?? 0) + 1);
   }
-  // A contract with only 1 distinct año of Anualidad partidas doesn't pay at all - it takes more
-  // than one año on file to count as a real multi-year renewal worth a bonus. The threshold is
-  // about how many YEARS exist, not how many service lines exist within a given year (e.g. a single
-  // SCU-only package pre-generating 10 future años still qualifies and pays all 10, even though
-  // every individual año only ever has exactly one service line).
-  const anualidades: AnualidadYearLine[] =
-    anualidadByYear.size > 1
-      ? Array.from(anualidadByYear.entries())
-          .map(([anio, count]) => ({ anio, count, monto: anualidadBonus }))
-          .sort((a, b) => a.anio.localeCompare(b.anio))
-      : [];
+  // The bonus counts how many YEARS exist, not how many service lines exist within a given year (a
+  // single SCU-only package pre-generating 10 future años pays 10, even though each año has only one
+  // line). From October 2026 only the tier lengths pay (see anualidadPaidYears): 6 distinct años
+  // pays its first 5, 1-2 años pay nothing.
+  const anualidades: AnualidadYearLine[] = Array.from(anualidadByYear.entries())
+    .map(([anio, count]) => ({ anio, count, monto: anualidadBonus }))
+    .sort((a, b) => a.anio.localeCompare(b.anio))
+    .slice(0, anualidadPaidYearCount(anualidadByYear.size));
   const anualidadBonusTotal = docsComplete ? anualidades.length * anualidadBonus : 0;
 
   return {
@@ -618,7 +627,7 @@ function buildContractCommission(
     folio_sistema_anterior: contract.folio_sistema_anterior,
     id_contrato_cryoweb: idContratoCryoWeb,
     tipo_servicio: tipoServicio(services),
-    anios_anticipados: anualidades.length,
+    anios_anticipados: anualidadByYear.size > 1 ? anualidadByYear.size : 0,
     services: serviceLines,
     non_paid_service_statuses: nonPaidServiceStatuses,
     total_servicios: totalServicios,
@@ -867,6 +876,7 @@ export async function getCommissionsByVendedor(
       hasCompleteDocs(contract),
       legacyMatches.get(contract.netsuite_id)?.id_contrato ?? null,
       anualidadBonusPerYear(month, year, servicesByContract.get(contract.netsuite_id) ?? []),
+      (distinctYears) => anualidadPaidYears(distinctYears, month, year),
     );
 
     const group = getOrCreateGroup(groups, contract.vendedor_id, contract.vendedor_nombre, ctx);

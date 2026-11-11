@@ -18,7 +18,10 @@ import { isHrAllowed } from './hrController';
 import { isProspectosAllowed } from './prospectosController';
 import { isCobranzaCommissionsFullAccessAllowed } from './cobranzaCommissionsController';
 import { isPostventaAllowed } from './postventaController';
+import { isLogisticaReportAllowed } from './logisticaReportController';
 import { isAdministracionAllowed } from './administracionController';
+import { isChargeAllowed } from './paymentsChargeController';
+import { isSensitiveActionAllowed } from './auth/sensitiveActions';
 import { resolveSelfVendedorId } from './commissionsRepository';
 import { resolveSelfPlanVendedorId } from './salesWorkPlanRepository';
 import { resolveSelfCobradorDuenoId, resolveSelfCobradorDuenoSubsidiarias } from './cobranzaCommissionsRepository';
@@ -125,7 +128,10 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
     canAccessProspectos: isProspectosAllowed(permissions),
     canAccessCobranzaCommissions,
     canAccessPostventa: isPostventaAllowed(permissions),
+    canAccessLogisticaReporte: isLogisticaReportAllowed(permissions),
     canAccessAdministracion: isAdministracionAllowed(permissions),
+    // "Descuentos por años" - named-people allowlist only, not implied by isAdmin (see sensitiveActions.ts).
+    canManagePricing: isSensitiveActionAllowed(email),
   });
 }
 
@@ -182,9 +188,10 @@ export async function listEntityRows(req: Request, res: Response): Promise<void>
 
   // Only meaningful for 'payments' - whether this caller may actually charge (the "Cobrar" button/
   // chargeDomiciledRoute), as opposed to merely viewing the list (which a self cobrador/dueño may
-  // now do without the explicit grant - see isEntityViewAllowed). Always true for every other
-  // entity's viewer, which has no such distinction.
-  const canCharge = entityKey === 'payments' ? isEntityAllowed(permissions, config) : true;
+  // now do without the explicit grant - see isEntityViewAllowed). Charging also needs the
+  // named-people allowlist (sensitiveActions.ts). Always true for every other entity's viewer,
+  // which has no such distinction.
+  const canCharge = entityKey === 'payments' ? isChargeAllowed(permissions, req.auditUser?.username) : true;
 
   res.status(200).json({ success: true, ...result, canCharge });
 }

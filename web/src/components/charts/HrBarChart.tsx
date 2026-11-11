@@ -1,13 +1,13 @@
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { HrBreakdownRow } from '../../api/types';
-import type { HrDimensionConfig } from '../../config/hrAnalytics';
+import type { HrChartConfig } from '../../config/hrAnalytics';
 import { ChartTooltip } from './ChartTooltip';
 import styles from './charts.module.css';
 
 interface HrBarChartProps {
   rows: HrBreakdownRow[];
   metricLabel: string;
-  dimension: HrDimensionConfig;
+  dimension: HrChartConfig;
   formatValue: (value: number) => string;
 }
 

@@ -1,11 +1,10 @@
 import type { Knex } from 'knex';
 
 /**
- * HR Report breakdown dimensions, backed by the Peopleforce/Sesame HR data warehouse
- * (DwhCryoholdcoLatam_Prod.dbo.Peopleforce_S_Employee - see api/src-ts/db/hrDbConnection.ts).
- * This is a current-state snapshot table (no termination-date history), so unlike partidas'
- * "por mes" trend, the only true time series available is hires-by-month (custrecord-free here -
- * plain `hiring_date`); there is no way to reconstruct historical headcount or turnover from it.
+ * HR Report breakdown dimensions, backed by peopleforce_employees - synced straight from the
+ * PeopleForce API (services/peopleforceSyncService.ts), active and terminated staff alike.
+ * PeopleForce's division is the brand and its location is the country. Age and seniority are
+ * computed here from date_of_birth / hired_on (whole years), so they never go stale.
  */
 export type HrDimension = 'brand' | 'department' | 'gender' | 'country' | 'status' | 'age' | 'seniority' | 'hiremonth';
 
@@ -22,7 +21,15 @@ export interface HrSummary {
   inactive: number;
 }
 
-const TABLE = 'Peopleforce_S_Employee';
+const TABLE = 'peopleforce_employees';
+
+// Whole years between two dates (DATEDIFF(year) alone counts calendar-year boundaries).
+const fullYearsSql = (from: string, to: string) =>
+  `(DATEDIFF(year, ${from}, ${to}) - CASE WHEN DATEADD(year, DATEDIFF(year, ${from}, ${to}), ${from}) > ${to} THEN 1 ELSE 0 END)`;
+const TODAY_SQL = 'CAST(GETDATE() AS date)';
+const AGE_SQL = fullYearsSql('date_of_birth', TODAY_SQL);
+// Terminated staff: tenure at their termination date, not as of today.
+const SENIORITY_SQL = fullYearsSql('hired_on', `ISNULL(termination_effective_on, ${TODAY_SQL})`);
 
 /** Total/active/inactive headcount - always over the full table, regardless of any dimension filter. */
 export async function getHrSummary(db: Knex): Promise<HrSummary> {
@@ -35,25 +42,22 @@ export async function getHrSummary(db: Knex): Promise<HrSummary> {
   return { total: totalNum, active: activeNum, inactive: totalNum - activeNum };
 }
 
-// Age buckets - a plain int column, no natural grouping of its own.
 const AGE_BUCKET_SQL = `CASE
-  WHEN age IS NULL THEN 'Sin dato'
-  WHEN age < 25 THEN '< 25'
-  WHEN age < 35 THEN '25-34'
-  WHEN age < 45 THEN '35-44'
-  WHEN age < 55 THEN '45-54'
+  WHEN date_of_birth IS NULL THEN 'Sin dato'
+  WHEN ${AGE_SQL} < 25 THEN '< 25'
+  WHEN ${AGE_SQL} < 35 THEN '25-34'
+  WHEN ${AGE_SQL} < 45 THEN '35-44'
+  WHEN ${AGE_SQL} < 55 THEN '45-54'
   ELSE '55+'
 END`;
 
-// Seniority is whole years of tenure; confirmed values can be 0 or slightly negative (e.g. -1) for
-// very recently hired staff whose Sesame record hasn't crossed a full year yet - bucketed together
-// with "< 1 year" rather than surfaced as their own nonsensical-looking category.
+// A future hired_on (pre-loaded new hire) gives a negative value - bucketed with "< 1 año".
 const SENIORITY_BUCKET_SQL = `CASE
-  WHEN seniority IS NULL THEN 'Sin dato'
-  WHEN seniority < 1 THEN '< 1 año'
-  WHEN seniority < 3 THEN '1-2 años'
-  WHEN seniority < 6 THEN '3-5 años'
-  WHEN seniority < 11 THEN '6-10 años'
+  WHEN hired_on IS NULL THEN 'Sin dato'
+  WHEN ${SENIORITY_SQL} < 1 THEN '< 1 año'
+  WHEN ${SENIORITY_SQL} < 3 THEN '1-2 años'
+  WHEN ${SENIORITY_SQL} < 6 THEN '3-5 años'
+  WHEN ${SENIORITY_SQL} < 11 THEN '6-10 años'
   ELSE '10+ años'
 END`;
 
@@ -62,13 +66,13 @@ const STATUS_SQL = `CASE WHEN active = 1 THEN 'active' ELSE 'inactive' END`;
 // SQL Server GROUP BY doesn't accept a column alias, so the same CASE/FORMAT expression used in
 // SELECT must be repeated verbatim in GROUP BY - same convention as partidaAnalyticsRepository's
 // MONTH_BUCKET_SQL.
-const HIRE_MONTH_BUCKET_SQL = `FORMAT(hiring_date, 'yyyy-MM')`;
+const HIRE_MONTH_BUCKET_SQL = `FORMAT(hired_on, 'yyyy-MM')`;
 
 const DIMENSION_COLUMNS: Record<Exclude<HrDimension, 'age' | 'seniority' | 'status' | 'hiremonth'>, string> = {
-  brand: 'brand_name',
+  brand: 'division_name',
   department: 'department_name',
   gender: 'gender_name',
-  country: 'country_name',
+  country: 'location_name',
 };
 
 /**
@@ -88,7 +92,7 @@ export async function getHrBreakdown(db: Knex, dimension: HrDimension, activeOnl
   if (dimension === 'hiremonth') {
     const qb = db(TABLE)
       .select(db.raw(`${HIRE_MONTH_BUCKET_SQL} AS grp, COUNT(*) AS cnt`))
-      .whereNotNull('hiring_date')
+      .whereNotNull('hired_on')
       .groupBy(db.raw(HIRE_MONTH_BUCKET_SQL));
     applyActiveFilter(qb);
 

@@ -10,6 +10,8 @@ export type ReportEntityKey =
   | 'partidas'
   | 'services'
   | 'serial-numbers'
+  | 'medicos'
+  | 'medicos-colombia'
   | 'fiscal-updates'
   | 'payments'
   | 'vendors'
@@ -56,6 +58,7 @@ export type PermissionKey =
   | 'cobranza_goals'
   | 'marketing_inputs'
   | 'postventa'
+  | 'logistica_reporte'
   | 'administracion';
 
 export interface EntitySummary {
@@ -126,8 +129,12 @@ export interface EntitiesResponse {
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
   canAccessPostventa: boolean;
+  /** Reporte de tickets de Logística - the standalone 'logistica_reporte' grant (or admin). */
+  canAccessLogisticaReporte?: boolean;
   /** Reporte Administración - the standalone 'administracion' grant (or admin). */
   canAccessAdministracion: boolean;
+  /** "Descuentos por años" - a fixed allowlist of two people on the API (not implied by isAdmin). */
+  canManagePricing: boolean;
 }
 
 export interface AdministracionStatusCount {
@@ -158,28 +165,72 @@ export interface AdministracionPlacentaCount {
   n: number;
 }
 
+/** One LATAM brand's abandonos row - a null figure is shown as "--" (no cancellation date to count
+ * abandonos by, or the brand doesn't process Sangre/Tejido/ADN); `nota` says which. */
 export interface AdministracionChurnRow {
   subsidiaria: string;
   brand: string;
-  inicio: number;
-  abandonos: number;
+  country: string;
+  inicio: number | null;
+  abandonos: number | null;
   tasaAbandono: number | null;
-  nuevos: number;
-  final: number;
+  nuevos: number | null;
+  final: number | null;
   tasaCrecimiento: number | null;
   abandonosVsNuevos: number | null;
+  nota: string | null;
 }
 
 export interface AdministracionReport {
-  month: number;
-  year: number;
   storage: {
+    /** Start of the date range, null = since the beginning. */
+    from: string | null;
     cutoff: string;
     brands: AdministracionBrandStorage[];
     fcells: AdministracionFcellsCount[];
     placenta: AdministracionPlacentaCount[];
   };
   churn: { from: string; to: string; rows: AdministracionChurnRow[] };
+}
+
+/** Anualidades LATAM by "cosecha" (due month) and country - see getAnualidadesReport in
+ * api/src-ts/reporting/administracionRepository.ts. Money is USD at NetSuite's current rate. */
+export interface AnualidadCosechaRow {
+  country: string;
+  /** YYYY-MM */
+  month: string;
+  units: number;
+  unitsPaid: number;
+  amountUsd: number;
+  amountPaidUsd: number;
+}
+
+export interface AnualidadesReport {
+  from: string;
+  to: string;
+  dueLimit: string;
+  rule: string;
+  rows: AnualidadCosechaRow[];
+}
+
+/** Anualidades that start / are charged / end per month and country - see getAnualidadesFlujoReport
+ * in api/src-ts/reporting/administracionRepository.ts. USD at NetSuite's current rate. */
+export interface AnualidadFlujoRow {
+  country: string;
+  /** YYYY-MM */
+  month: string;
+  inician: number;
+  inicianUsd: number;
+  cobran: number;
+  cobranUsd: number;
+  terminan: number;
+  terminanUsd: number;
+}
+
+export interface AnualidadesFlujoReport {
+  from: string;
+  to: string;
+  rows: AnualidadFlujoRow[];
 }
 
 // Plan de trabajo - see api/src-ts/reporting/salesWorkPlanRepository.ts.
@@ -366,6 +417,23 @@ export interface PostventaTicketRow {
   reembolso_estatus: ReembolsoBucket | null;
 }
 
+/** Reporte de tickets de Logística - the Postventa report over the Zammad "Operaciones::Logística"
+ * group (see api/src-ts/reporting/logisticaReportController.ts). byAsunto is by tipo de solicitud. */
+export interface LogisticaReportResponse {
+  success: true;
+  summary: PostventaSummary;
+  byMonth: PostventaMonthRow[];
+  byOwner: PostventaOwnerRow[];
+  byAsunto: PostventaAsuntoRow[];
+  resueltosByMonth: PostventaResueltoMonthRow[];
+}
+
+export interface LogisticaReportOptionsResponse {
+  success: true;
+  owners: PostventaOwnerOption[];
+  marcas: string[];
+}
+
 export interface PostventaTicketsResponse {
   success: true;
   data: PostventaTicketRow[];
@@ -454,8 +522,7 @@ export interface ReembolsosResponse {
   totalPages: number;
 }
 
-// HR Report - backed by the Peopleforce/Sesame HR data warehouse (DwhCryoholdcoLatam_Prod), a
-// completely separate database from every other report. Deliberately NOT a ReportEntityKey: it
+// HR Report - backed by peopleforce_employees, synced from the PeopleForce API. Deliberately NOT a ReportEntityKey: it
 // has no generic paginated list/detail/CSV export (the table holds employee PII - names,
 // birthdays - and nothing asked for a raw browsable table of that), just this bespoke aggregate
 // analytics endpoint, gated via the 'hr' PermissionKey same as any other report. See
@@ -476,6 +543,56 @@ export interface HrSummary {
 export interface HrSummaryResponse {
   success: true;
   data: HrSummary;
+}
+
+/** Vacaciones y Ausencias - see api/src-ts/reporting/hrLeaveRepository.ts. Days are per calendar
+ * day (half days count 0.5); "upcoming" are approved or pending leaves running today or starting
+ * within 30 days. */
+export interface HrLeaveSummary {
+  vacationDays: number;
+  employeesWithVacation: number;
+  pendingRequests: number;
+  onLeaveToday: number;
+}
+
+export interface HrLeaveUpcomingRow {
+  employee: string | null;
+  department: string | null;
+  leave_type: string | null;
+  state: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  amount: number | null;
+  unit: string | null;
+}
+
+export interface HrLeaveReport {
+  year: number;
+  years: number[];
+  summary: HrLeaveSummary;
+  vacationByMonth: HrBreakdownRow[];
+  vacationByDepartment: HrBreakdownRow[];
+  requestsByType: HrBreakdownRow[];
+  requestsByState: HrBreakdownRow[];
+  upcoming: HrLeaveUpcomingRow[];
+}
+
+export interface HrLeaveResponse {
+  success: true;
+  data: HrLeaveReport;
+}
+
+/** One day of peopleforce_daily_snapshots - see getHrDailyHistory in hrLeaveRepository.ts. */
+export interface HrDailyRow {
+  /** yyyy-MM-dd */
+  date: string;
+  active: number;
+  onLeave: number;
+}
+
+export interface HrDailyResponse {
+  success: true;
+  data: HrDailyRow[];
 }
 
 export interface HrAnalyticsResponse {
@@ -1348,6 +1465,18 @@ export interface LogisticaTicketResponse {
   success: true;
   ticket: string;
   message: string;
+}
+
+/** One Mexican contract from GET /reports/logistica/contratos?q= (the Recolección contract picker). */
+export interface LogisticaContractOption {
+  netsuite_id: string;
+  name: string;
+  folio_sistema_anterior: string | null;
+  estatus: string | null;
+  titular_nombre: string | null;
+  titular_telefono: string | null;
+  padres_nombre: string | null;
+  padres_celular: string | null;
 }
 
 export interface ApiError {

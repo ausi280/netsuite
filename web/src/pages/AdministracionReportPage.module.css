@@ -101,3 +101,43 @@
   flex-direction: column;
   gap: 4px;
 }
+
+.loadButton {
+  padding: 10px 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-white);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-fluent);
+}
+
+.loadButton:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.loadButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.warning {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--status-warning);
+}
+
+/* The business rule a section follows, shown as a visible subtitle - expected to change. */
+.ruleBanner {
+  margin: -8px 0 4px;
+  padding: 10px 14px;
+  border-left: 4px solid var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-neutral-900);
+}

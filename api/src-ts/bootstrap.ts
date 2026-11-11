@@ -28,6 +28,8 @@ import { VendorBillPaymentRepository } from './repositories/vendorBillPaymentRep
 import { OtrosContratoRepository } from './repositories/otrosContratoRepository';
 import { PeServicioRepository } from './repositories/peServicioRepository';
 import { FcellsContratoRepository } from './repositories/fcellsContratoRepository';
+import { ColombiaContractRepository } from './repositories/colombiaContractRepository';
+import { ColombiaContractServiceRepository } from './repositories/colombiaContractServiceRepository';
 import { CustomerAddressRepository } from './repositories/customerAddressRepository';
 import { LeadRepository } from './repositories/leadRepository';
 import { CurrencyRepository } from './repositories/currencyRepository';
@@ -54,6 +56,7 @@ import { VendorBillPaymentSyncService } from './services/vendorBillPaymentSyncSe
 import { OtrosContratoSyncService } from './services/otrosContratoSyncService';
 import { PeServicioSyncService } from './services/peServicioSyncService';
 import { FcellsContratoSyncService } from './services/fcellsContratoSyncService';
+import { ColombiaContractSyncService, ColombiaContractServiceSyncService } from './services/colombiaContractSyncService';
 import { CustomerAddressSyncService } from './services/customerAddressSyncService';
 import { LeadSyncService } from './services/leadSyncService';
 import { CurrencySyncService } from './services/currencySyncService';
@@ -61,7 +64,9 @@ import { DomiciliacionPushService } from './services/domiciliacionPushService';
 import { ZammadTicketSyncService } from './services/zammadTicketSyncService';
 import { SyncOrchestrator } from './orchestrator/syncOrchestrator';
 import { ZammadHttpClient } from './http/zammadHttpClient';
-import { getZammadConfig } from './config';
+import { PeopleforceHttpClient } from './http/peopleforceHttpClient';
+import { PeopleforceEmployeeSyncService, PeopleforceLeaveRequestSyncService } from './services/peopleforceSyncService';
+import { getZammadConfig, getPeopleforceConfig } from './config';
 import type { EntitySyncService } from './services/types';
 
 export interface Bootstrapped {
@@ -109,6 +114,8 @@ export function bootstrap(): Bootstrapped {
     new PeServicioSyncService(db, http, syncState, rawStore, new PeServicioRepository(db), overlapMinutes),
     new OtrosContratoSyncService(db, http, syncState, rawStore, new OtrosContratoRepository(db), overlapMinutes),
     new FcellsContratoSyncService(db, http, syncState, rawStore, new FcellsContratoRepository(db), overlapMinutes),
+    new ColombiaContractSyncService(db, http, syncState, rawStore, new ColombiaContractRepository(db), overlapMinutes),
+    new ColombiaContractServiceSyncService(db, http, syncState, rawStore, new ColombiaContractServiceRepository(db), overlapMinutes),
     new CustomerAddressSyncService(db, http, syncState, rawStore, new CustomerAddressRepository(db), overlapMinutes),
     new PaymentInvoiceLinkSyncService(db, http, syncState, rawStore, new PaymentInvoiceLinkRepository(db), overlapMinutes),
     new LeadSyncService(db, http, syncState, rawStore, new LeadRepository(db), overlapMinutes),
@@ -141,6 +148,26 @@ export function bootstrap(): Bootstrapped {
     createLogger('bootstrap').warn(
       { error: error?.message ?? String(error) },
       'Zammad not configured - skipping zammadTicket sync registration',
+    );
+  }
+
+  // PeopleForce (HR) - same "optional source" handling as Zammad above: no PEOPLEFORCE.API_KEY in
+  // config/env.json just skips these two syncs.
+  try {
+    const peopleforceConfig = getPeopleforceConfig();
+    const peopleforceHttp = new PeopleforceHttpClient(
+      { url: peopleforceConfig.url, apiKey: peopleforceConfig.apiKey, timeoutMs: config.erp.SYNC.HTTP_TIMEOUT_MS },
+      config.erp.SYNC.RETRY,
+      createLogger('http:peopleforce'),
+    );
+    services.push(
+      new PeopleforceEmployeeSyncService(db, peopleforceHttp, syncState),
+      new PeopleforceLeaveRequestSyncService(db, peopleforceHttp, syncState),
+    );
+  } catch (error: any) {
+    createLogger('bootstrap').warn(
+      { error: error?.message ?? String(error) },
+      'PeopleForce not configured - skipping peopleforce sync registration',
     );
   }
 

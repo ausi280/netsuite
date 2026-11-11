@@ -5,7 +5,11 @@ import { AppShell } from '../components/layout/AppShell';
 import { MARCAS, MARCA_TIPOS, SUBFORMS, resolveSubformKey } from '../config/logisticaTickets';
 import type { CampoConfig, Marca } from '../config/logisticaTickets';
 import { DIRECCIONES_CONOCIDAS, DIRECCION_GRUPOS, direccionKey } from '../config/logisticaDirecciones';
+import { Link } from 'react-router-dom';
 import { useSubmitLogisticaTicket } from '../hooks/useLogisticaTicket';
+import { useEntities } from '../hooks/useEntities';
+import { ContractSearchInput } from '../components/logistica/ContractSearchInput';
+import type { LogisticaContractOption } from '../api/types';
 import styles from './LogisticaTicketPage.module.css';
 
 function isFieldVisible(field: CampoConfig, campos: Record<string, string>): boolean {
@@ -26,6 +30,8 @@ export function LogisticaTicketPage() {
   const [files, setFiles] = useState<File[]>([]);
   // Known address ("Grupo / Sede") picked per card - '' = typed by hand. Sent as <section>_sede.
   const [sedes, setSedes] = useState<Record<ShipSection, string>>({ remitente: '', destinatario: '' });
+  // NetSuite contract picked in the Recolección Id Cliente search - null = folio typed by hand.
+  const [contrato, setContrato] = useState<LogisticaContractOption | null>(null);
 
   const mutation = useSubmitLogisticaTicket();
 
@@ -36,6 +42,25 @@ export function LogisticaTicketPage() {
   const remitenteFields = visibleFields.filter((field) => field.section === 'remitente');
   const destinatarioFields = visibleFields.filter((field) => field.section === 'destinatario');
   const paqueteFields = visibleFields.filter((field) => field.section === 'paquete');
+  // "Recolección" (mamá/papá and médico/paciente variants) looks the Id Cliente up in NetSuite.
+  const contractSearch = subformKey === 'recoleccion' || subformKey === 'recoleccion_medico';
+
+  /** Picking a contract fills Id Cliente with its folio and the contact fields from its titular /
+   * padres (left editable), the same way a known address fills a shipping card. */
+  function handleContratoPick(picked: LogisticaContractOption) {
+    setContrato(picked);
+    const withPhone = (nombre: string | null, telefono: string | null) => [nombre, telefono].filter(Boolean).join(' - ');
+    setCampos((prev) => ({
+      ...prev,
+      id_cliente: picked.folio_sistema_anterior || picked.name,
+      ...(subformKey === 'recoleccion_medico'
+        ? { nombre_paciente: picked.titular_nombre ?? '' }
+        : {
+            nombre_mama: withPhone(picked.titular_nombre, picked.titular_telefono),
+            nombre_papa: withPhone(picked.padres_nombre, picked.padres_celular),
+          }),
+    }));
+  }
 
   function renderField(field: CampoConfig) {
     return (
@@ -43,7 +68,18 @@ export function LogisticaTicketPage() {
         <label className={styles.label} htmlFor={field.name}>
           {field.label}
         </label>
-        {field.type === 'textarea' ? (
+        {field.name === 'id_cliente' && contractSearch ? (
+          <ContractSearchInput
+            id={field.name}
+            value={campos.id_cliente ?? ''}
+            picked={contrato}
+            onType={(value) => {
+              setContrato(null);
+              handleCampoChange('id_cliente', value);
+            }}
+            onPick={handleContratoPick}
+          />
+        ) : field.type === 'textarea' ? (
           <textarea
             id={field.name}
             className={styles.textarea}
@@ -87,12 +123,14 @@ export function LogisticaTicketPage() {
     setTipoSolicitud('');
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
+    setContrato(null);
   }
 
   function handleTipoChange(event: ChangeEvent<HTMLSelectElement>) {
     setTipoSolicitud(event.target.value);
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
+    setContrato(null);
   }
 
   /** Picking a known address fills that card's contact fields (left editable); fields the sheet
@@ -147,6 +185,7 @@ export function LogisticaTicketPage() {
     setTipoSolicitud('');
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
+    setContrato(null);
     setComentarios('');
     setFiles([]);
   }
@@ -165,6 +204,8 @@ export function LogisticaTicketPage() {
     // Which known address each card came from, so the ticket shows "Sede: Ingenes / Toluca".
     if (remitenteFields.length > 0 && sedes.remitente) visibleCampos.remitente_sede = sedes.remitente;
     if (destinatarioFields.length > 0 && sedes.destinatario) visibleCampos.destinatario_sede = sedes.destinatario;
+    // And which NetSuite contract the Id Cliente was picked from, e.g. "MX-CC-2026-115546-2".
+    if (contractSearch && contrato) visibleCampos.contrato_netsuite = contrato.name;
 
     const formData = new FormData();
     formData.append('marca', marca);
@@ -176,11 +217,19 @@ export function LogisticaTicketPage() {
     mutation.mutate(formData, { onSuccess: resetForm });
   }
 
+  // The report link only shows for the 'logistica_reporte' grant (or admins) - the form itself is open to everyone.
+  const canAccessReporte = useEntities().data?.canAccessLogisticaReporte;
+
   return (
     <AppShell breadcrumbs={[{ label: 'Reportes', to: '/' }, { label: 'Logística' }]}>
       <div className={styles.heading}>
         <h1 className={styles.title}>Logística</h1>
         <p className={styles.subtitle}>Solicitudes de recolección, kits, envíos y guías.</p>
+        {canAccessReporte ? (
+          <Link to="/reports/logistica/reporte" className={styles.reportLink}>
+            Ver reporte de tickets de Logística →
+          </Link>
+        ) : null}
       </div>
 
       {account ? (

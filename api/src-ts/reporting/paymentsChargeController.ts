@@ -2,12 +2,18 @@ import type { Request, Response } from 'express';
 import axios from 'axios';
 import { getEntityConfig } from './entityRegistry';
 import type { UserPermissions } from './permissionsRepository';
+import { isSensitiveActionAllowed } from './auth/sensitiveActions';
 
 const PAYMENTS_CONFIG = getEntityConfig('payments')!;
 const PAYMENT_API_BASE_URL = 'https://payment.cryoholdco.com';
 
 function isPaymentsAllowed(permissions?: UserPermissions): boolean {
   return Boolean(permissions?.isAdmin || permissions?.allowedEntities.has(PAYMENTS_CONFIG.key));
+}
+
+/** Charging needs BOTH the payments grant and the named-people allowlist (see sensitiveActions.ts). */
+export function isChargeAllowed(permissions: UserPermissions | undefined, email: string | null | undefined): boolean {
+  return isPaymentsAllowed(permissions) && isSensitiveActionAllowed(email);
 }
 
 /**
@@ -18,7 +24,7 @@ function isPaymentsAllowed(permissions?: UserPermissions): boolean {
  * the one write action to the system that actually owns it.
  */
 export async function chargeDomiciledRoute(req: Request, res: Response): Promise<void> {
-  if (!isPaymentsAllowed(req.permissions)) {
+  if (!isChargeAllowed(req.permissions, req.auditUser?.username)) {
     res.status(403).json({ success: false, message: 'No tienes permiso para realizar esta acción.' });
     return;
   }

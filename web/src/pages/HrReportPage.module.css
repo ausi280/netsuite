@@ -157,3 +157,52 @@
   font-weight: 600;
   box-shadow: var(--shadow-tile);
 }
+
+.section {
+  margin-top: 36px;
+}
+
+.section > .panelHeader {
+  margin-bottom: 16px;
+}
+
+.sectionTitle {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-neutral-900);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.tableScroll td {
+  white-space: nowrap;
+}
+
+.panelNote {
+  font-size: 13px;
+  color: var(--color-secondary);
+  margin: 12px 0 4px;
+}
+
+.dailyTable {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--color-secondary);
+}
+
+.dailyTable summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+
+.dailyTable summary:hover {
+  color: var(--color-primary);
+}
+
+.dailyTable .tableScroll {
+  max-height: 360px;
+  overflow-y: auto;
+}

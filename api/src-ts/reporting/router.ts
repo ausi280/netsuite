@@ -34,8 +34,15 @@ import {
   updateWorkPlanActivityRoute,
 } from './salesWorkPlanController';
 import { chargeDomiciledRoute } from './paymentsChargeController';
-import { getHrAnalyticsRoute, getHrSummaryRoute } from './hrController';
+import { getHrAnalyticsRoute, getHrDailyRoute, getHrLeaveRoute, getHrSummaryRoute } from './hrController';
 import { createLogisticaTicketRoute, logisticaUpload } from './logisticaTicketController';
+import { searchLogisticaContractsRoute } from './logisticaContractSearch';
+import {
+  exportLogisticaTicketsRoute,
+  getLogisticaReportOptionsRoute,
+  getLogisticaReportRoute,
+  listLogisticaTicketsRoute,
+} from './logisticaReportController';
 import { exportProspectosRoute, listProspectosRoute } from './prospectosController';
 import {
   exportMarketingLeadsRoute,
@@ -76,7 +83,7 @@ import {
   listPostventaOwnersRoute,
   listPostventaTicketsRoute,
 } from './postventaController';
-import { getAdministracionReportRoute } from './administracionController';
+import { getAdministracionReportRoute, getAnualidadesFlujoRoute, getAnualidadesRoute } from './administracionController';
 import { getZammadTicketsByMonthRoute } from './zammadTicketsAnalyticsController';
 import {
   exportReembolsosRoute,
@@ -146,15 +153,23 @@ export function buildReportingRouter(): Router {
   router.post('/work-plans/clone', cloneWorkPlanRoute);
   router.get('/work-plans/pdf', getWorkPlanPdfRoute);
   router.get('/work-plans/catalog/:catalog', searchWorkPlanCatalogRoute);
-  // HR Report is a bespoke, admin-only, cross-database feature (Peopleforce/Sesame HR data
-  // warehouse) - not part of the generic entity registry, so these must be registered before
+  // HR Report is a bespoke, admin-only, feature (PeopleForce employees, synced
+  // into peopleforce_employees) - not part of the generic entity registry, so these must be registered before
   // /:entity/analytics, or that route would swallow "hr" as an entity key and 404 (it isn't a
   // registered ReportEntityKey).
   router.get('/hr/summary', getHrSummaryRoute);
   router.get('/hr/analytics', getHrAnalyticsRoute);
+  router.get('/hr/leave', getHrLeaveRoute);
+  router.get('/hr/daily', getHrDailyRoute);
   // Logística ticket form (Zammad) - open to any signed-in user, no allowedEntities gate. Must be
   // registered before /:entity/export, or that route would swallow "logistica" as an entity key.
   router.post('/logistica/ticket', logisticaUpload.array('attachment', 10), createLogisticaTicketRoute);
+  router.get('/logistica/contratos', searchLogisticaContractsRoute);
+  // Reporte de tickets de Logística - unlike the form, gated by the 'logistica_reporte' grant.
+  router.get('/logistica/reporte', getLogisticaReportRoute);
+  router.get('/logistica/reporte/opciones', getLogisticaReportOptionsRoute);
+  router.get('/logistica/reporte/tickets', listLogisticaTicketsRoute);
+  router.get('/logistica/reporte/export', exportLogisticaTicketsRoute);
   // Prospectos (legacy Cryo.dbo CRM lead funnel) is likewise bespoke, not a generic ENTITY_REGISTRY
   // entity - must be registered before /:entity/export, or that route would swallow "prospectos" as
   // an entity key and 404 (it isn't a registered ReportEntityKey).
@@ -215,6 +230,8 @@ export function buildReportingRouter(): Router {
   // would swallow "postventa" as an entity key and 404.
   // Reporte Administración ('administracion' grant) - before /:entity/:id like every bespoke report.
   router.get('/administracion', getAdministracionReportRoute);
+  router.get('/administracion/anualidades', getAnualidadesRoute);
+  router.get('/administracion/anualidades/flujo', getAnualidadesFlujoRoute);
   router.get('/postventa/summary', getPostventaSummaryRoute);
   router.get('/postventa/owners', listPostventaOwnersRoute);
   router.get('/postventa/by-month', getPostventaByMonthRoute);
