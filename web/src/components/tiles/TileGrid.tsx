@@ -7,12 +7,14 @@ import { Tile } from './Tile';
 import { HrTile } from './HrTile';
 import { CommissionsTile } from './CommissionsTile';
 import { WorkPlanTile } from './WorkPlanTile';
+import { CrmTile } from './CrmTile';
 import { CobranzaCommissionsTile } from './CobranzaCommissionsTile';
 import { ProspectosTile } from './ProspectosTile';
 import { ComercialTile } from './ComercialTile';
 import { LogisticaTile } from './LogisticaTile';
 import { PostventaTile } from './PostventaTile';
 import { AdministracionTile } from './AdministracionTile';
+import { MedicosArgentinaTile } from './MedicosArgentinaTile';
 import styles from './TileGrid.module.css';
 
 const containerVariants: Variants = {
@@ -54,6 +56,8 @@ interface TileGridProps {
   canAccessCommissions?: boolean;
   /** Shows the Plan de trabajo tile - gerentes and vendedores (see EntitiesResult.canAccessWorkPlan). */
   canAccessWorkPlan?: boolean;
+  /** Shows the CRM leads tile (see EntitiesResult.canAccessCrm). */
+  canAccessCrm?: boolean;
   /** Shows the Prospectos tile for anyone granted 'prospectos' (or an admin) - Prospectos pulls
    * from the legacy Cryo.dbo database and has no ReportEntityKey/ENTITY_REGISTRY entry (see
    * ProspectosPage.tsx), so it can't come back from the entities API like every other tile does. */
@@ -71,6 +75,9 @@ interface TileGridProps {
   canAccessCobranzaCommissions?: boolean;
   /** Shows the Reporte Administración tile - the standalone 'administracion' grant (or admin). */
   canAccessAdministracion?: boolean;
+  canAccessMedicosArgentina?: boolean;
+  /** Also shows the HR tile (Asistencia module only) - the 'asistencia' grant, or any PeopleForce manager. */
+  canAccessAsistencia?: boolean;
 }
 
 export function TileGrid({
@@ -78,10 +85,13 @@ export function TileGrid({
   canAccessHr,
   canAccessCommissions,
   canAccessWorkPlan,
+  canAccessCrm,
   canAccessProspectos,
   canAccessPostventa,
   canAccessCobranzaCommissions,
   canAccessAdministracion,
+  canAccessMedicosArgentina,
+  canAccessAsistencia,
 }: TileGridProps) {
   const reduceMotion = usePrefersReducedMotion();
   // enabled: canAccessHr so this gated request never fires (and never 403s) for anyone without it.
@@ -99,14 +109,16 @@ export function TileGrid({
       {entities.map((entity) => (
         <Tile key={entity.key} entity={entity} reduceMotion={reduceMotion} />
       ))}
-      {canAccessHr ? <HrTile activeCount={hrSummaryQuery.data?.active} reduceMotion={reduceMotion} /> : null}
+      {canAccessHr || canAccessAsistencia ? <HrTile activeCount={hrSummaryQuery.data?.active} reduceMotion={reduceMotion} /> : null}
       {showCommissionsTile ? <CommissionsTile reduceMotion={reduceMotion} /> : null}
+      {canAccessCrm ? <CrmTile reduceMotion={reduceMotion} /> : null}
       {canAccessWorkPlan ? <WorkPlanTile reduceMotion={reduceMotion} /> : null}
       {showCobranzaCommissionsTile ? <CobranzaCommissionsTile reduceMotion={reduceMotion} /> : null}
       {canAccessProspectos ? <ProspectosTile reduceMotion={reduceMotion} /> : null}
       {canAccessProspectos ? <ComercialTile reduceMotion={reduceMotion} /> : null}
       {canAccessPostventa ? <PostventaTile reduceMotion={reduceMotion} /> : null}
       {canAccessAdministracion ? <AdministracionTile reduceMotion={reduceMotion} /> : null}
+      {canAccessMedicosArgentina ? <MedicosArgentinaTile reduceMotion={reduceMotion} /> : null}
       <LogisticaTile reduceMotion={reduceMotion} />
     </motion.div>
   );

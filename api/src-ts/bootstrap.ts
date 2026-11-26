@@ -66,7 +66,7 @@ import { SyncOrchestrator } from './orchestrator/syncOrchestrator';
 import { ZammadHttpClient } from './http/zammadHttpClient';
 import { PeopleforceHttpClient } from './http/peopleforceHttpClient';
 import { PeopleforceEmployeeSyncService, PeopleforceLeaveRequestSyncService } from './services/peopleforceSyncService';
-import { getZammadConfig, getPeopleforceConfig } from './config';
+import { getZammadConfig, getZammadDirectConfig, getPeopleforceConfig, type ZammadDirectConfig } from './config';
 import type { EntitySyncService } from './services/types';
 
 export interface Bootstrapped {
@@ -128,8 +128,24 @@ export function bootstrap(): Bootstrapped {
   // here must not crash bootstrap() for the other 22 entities, the server, and the CLI alike.
   try {
     const zammadConfig = getZammadConfig();
+    // MODE "direct" without URL/TOKEN throws - keep syncing through the relay instead of dropping the sync.
+    let zammadDirect: Pick<ZammadDirectConfig, 'mode' | 'url' | 'token' | 'fallbackToRelay'>;
+    try {
+      zammadDirect = getZammadDirectConfig();
+    } catch (error: any) {
+      createLogger('bootstrap').warn({ error: error?.message ?? String(error) }, 'Zammad direct mode misconfigured - zammadTicket sync will use the relay');
+      zammadDirect = { mode: 'relay', url: null, token: null, fallbackToRelay: true };
+    }
     const zammadHttp = new ZammadHttpClient(
-      { relayUrl: zammadConfig.relayUrl, relaySecret: zammadConfig.relaySecret, timeoutMs: config.erp.SYNC.HTTP_TIMEOUT_MS },
+      {
+        relayUrl: zammadConfig.relayUrl,
+        relaySecret: zammadConfig.relaySecret,
+        timeoutMs: config.erp.SYNC.HTTP_TIMEOUT_MS,
+        mode: zammadDirect.mode,
+        directUrl: zammadDirect.url,
+        directToken: zammadDirect.token,
+        fallbackToRelay: zammadDirect.fallbackToRelay,
+      },
       config.erp.SYNC.RETRY,
       createLogger('http:zammad'),
     );

@@ -11,6 +11,7 @@
   width: 100%;
   max-width: 380px;
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
   padding: 40px 36px;
@@ -25,12 +26,15 @@
 }
 
 .title {
-  font-size: 22px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
   margin-bottom: 8px;
 }
 
 .subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-secondary);
   margin-bottom: 28px;
   line-height: 1.5;
@@ -42,20 +46,20 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 12px 20px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
   color: var(--color-neutral-900);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: box-shadow var(--duration-fast) var(--ease-fluent), border-color var(--duration-fast) var(--ease-fluent);
+  transition: color var(--duration-fast) var(--ease-fluent), border-color var(--duration-fast) var(--ease-fluent);
 }
 
 .loginButton:hover {
   border-color: var(--color-primary);
-  box-shadow: var(--shadow-tile);
+  color: var(--color-primary);
 }
 
 .notice {

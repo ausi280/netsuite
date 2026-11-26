@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { crmMarketingFacts } from './crmLegacyBridge';
 
 /**
  * "Reporte de Marketing" - two charts against the legacy Cryo.dbo database (same one
@@ -380,6 +381,7 @@ export async function getProspectoQualification(
   legacyDb: Knex,
   fechaInicial: string,
   fechaFinal: string,
+  db?: Knex,
 ): Promise<ProspectoQualificationResult> {
   const fechaLimite = exclusiveUpperBound(fechaFinal);
   const intentos = `IIF(ISNULL(l.intentos, 0) >= ${LEAD_RULES.MIN_ATTEMPTS_NO_CONTACTADO}, ${LEAD_RULES.MIN_ATTEMPTS_NO_CONTACTADO}, ISNULL(l.intentos, 0))`;
@@ -410,6 +412,12 @@ export async function getProspectoQualification(
       IIF(p.ID_Contrato IS NOT NULL, 1, 0), ISNULL(l.avance, 0), ${intentos}, estado.ID_Pais, ${FPP_FILTER_SQL}`,
     [fechaInicial, fechaLimite, fechaInicial, fechaLimite],
   )) as unknown as RawLeadFactsRow[];
+  // New-CRM leads (both CRMs run side by side), as one row each with the same facts - see crmLegacyBridge.ts.
+  if (db) {
+    for (const c of await crmMarketingFacts(db, fechaInicial, fechaFinal, LEAD_RULES.MIN_ATTEMPTS_NO_CONTACTADO)) {
+      rows.push({ anio: c.anio, mes: c.mes, id_noventa: c.id_noventa, motivo: c.motivo, es_online: c.es_online, tiene_contrato: c.tiene_contrato, avance_etapa: c.avance_etapa, intentos: c.intentos, id_pais: LEAD_RULES.MEXICO_PAIS_ID, fpp: c.fpp, cantidad: 1 });
+    }
+  }
 
   const summary = emptySummary();
   const byMonth = new Map<string, QualificationByMonthRow>();
@@ -498,7 +506,8 @@ interface RawLeadDetailRow {
 }
 
 /** Every México lead in the range, newest first, through the same classifyLead as the charts. */
-export async function getLeadDetails(legacyDb: Knex, fechaInicial: string, fechaFinal: string): Promise<LeadDetailRow[]> {
+/** db (the app's own database) adds the new CRM's leads - see crmLegacyBridge.ts. */
+export async function getLeadDetails(legacyDb: Knex, fechaInicial: string, fechaFinal: string, db?: Knex): Promise<LeadDetailRow[]> {
   const fechaLimite = exclusiveUpperBound(fechaFinal);
   const rows = (await legacyDb.raw(
     `WITH ${LEADS_CTE_SQL}
@@ -532,7 +541,7 @@ export async function getLeadDetails(legacyDb: Knex, fechaInicial: string, fecha
     [fechaInicial, fechaLimite, fechaInicial, fechaLimite],
   )) as unknown as RawLeadDetailRow[];
 
-  return rows.map((row) => {
+  const legacyRows = rows.map((row): LeadDetailRow => {
     const { categoria, razon } = classifyLead({
       idNoVenta: row.id_noventa,
       motivo: row.motivo,
@@ -560,4 +569,12 @@ export async function getLeadDetails(legacyDb: Knex, fechaInicial: string, fecha
       razon,
     };
   });
+  if (!db) return legacyRows;
+  // New-CRM leads (both CRMs run side by side) - same classification; newest first overall.
+  const crm = (await crmMarketingFacts(db, fechaInicial, fechaFinal, LEAD_RULES.MIN_ATTEMPTS_NO_CONTACTADO)).map((row): LeadDetailRow => {
+    const { categoria, razon } = classifyLead({ idNoVenta: row.id_noventa, motivo: row.motivo, tieneContrato: Boolean(row.tiene_contrato), avanceEtapa: row.avance_etapa, etapa: row.etapa, intentos: row.intentos, idPais: LEAD_RULES.MEXICO_PAIS_ID, fpp: row.fpp });
+    return { id: row.folio, fecha_captura: row.fecha_captura, lead: row.lead, empresa: 'CRM nuevo', canal: row.es_online ? 'online' : 'offline', canal_nombre: row.canal_nombre, etapa: row.etapa, intentos: row.intentos, fecha_probable: row.fecha_probable, ciudad: row.ciudad, vendedor: row.vendedor, motivo: row.motivo, categoria, razon };
+  });
+  const day = (v: Date | string | null) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
+  return [...crm, ...legacyRows].sort((a, b) => day(b.fecha_captura).localeCompare(day(a.fecha_captura)));
 }

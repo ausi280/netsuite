@@ -28,3 +28,6 @@ public
 # Config
 config/env.json
 config/env.production.json
+
+# Ready-to-run deploy package (scripts/package-deploy.js)
+.deploy

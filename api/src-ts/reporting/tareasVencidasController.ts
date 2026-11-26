@@ -1,10 +1,11 @@
 import type { Request, Response } from 'express';
+import knex from '../db/connection';
 import { getLegacyDb } from '../db/legacyDbConnection';
 import {
-  getTareaVencidaVendedorOptions,
-  getTareasVencidasByMonth,
-  getTareasVencidasForExport,
-  getTareasVencidasPaged,
+  getTareaVencidaVendedorOptionsBoth,
+  getTareasVencidasByMonthBoth,
+  getTareasVencidasForExportBoth,
+  getTareasVencidasPagedBoth,
 } from './tareasVencidasRepository';
 import type { TareaVencidaRow } from './tareasVencidasRepository';
 import { csvRow, formatExportValue } from './csvExport';
@@ -13,6 +14,7 @@ import type { UserPermissions } from './permissionsRepository';
 const DATE_ONLY_COLUMNS = new Set<keyof TareaVencidaRow>(['fecha_inicial', 'fecha_final', 'fecha_cierre']);
 
 function formatTareaVencidaValue(key: keyof TareaVencidaRow, value: unknown): string {
+  if (key === 'origen') return value === 'nuevo' ? 'CRM nuevo' : 'CRM anterior';
   if (DATE_ONLY_COLUMNS.has(key) && value instanceof Date) {
     return value.toISOString().slice(0, 10);
   }
@@ -49,7 +51,7 @@ function parseVendedorIds(req: Request): number[] | null {
   const ids = raw
     .split(',')
     .map((part) => Number(part.trim()))
-    .filter((n) => Number.isInteger(n) && n > 0);
+    .filter((n) => Number.isInteger(n) && n !== 0); // negative = a new-CRM vendedor with no legacy match (see crmLegacyBridge.ts)
   return ids.length > 0 ? ids : null;
 }
 
@@ -77,7 +79,8 @@ export async function listTareasVencidasRoute(req: Request, res: Response): Prom
 
   const vendedorIds = parseVendedorIds(req);
   const activoOnly = parseActivoOnly(req);
-  const result = await getTareasVencidasPaged(
+  const result = await getTareasVencidasPagedBoth(
+    knex,
     getLegacyDb(),
     range.dateFrom,
     range.dateTo,
@@ -103,7 +106,7 @@ export async function listTareaVencidaVendedoresRoute(req: Request, res: Respons
     return;
   }
 
-  const data = await getTareaVencidaVendedorOptions(getLegacyDb(), range.dateFrom, range.dateTo);
+  const data = await getTareaVencidaVendedorOptionsBoth(knex, getLegacyDb(), range.dateFrom, range.dateTo);
   res.status(200).json({ success: true, data });
 }
 
@@ -125,11 +128,13 @@ export async function getTareasVencidasByMonthRoute(req: Request, res: Response)
   }
 
   const activoOnly = parseActivoOnly(req);
-  const result = await getTareasVencidasByMonth(getLegacyDb(), range.dateFrom, range.dateTo, activoOnly);
+  const result = await getTareasVencidasByMonthBoth(knex, getLegacyDb(), range.dateFrom, range.dateTo, activoOnly);
   res.status(200).json({ success: true, ...result });
 }
 
 const EXPORT_COLUMNS: Array<{ key: keyof TareaVencidaRow; header: string }> = [
+  { key: 'origen', header: 'CRM' },
+  { key: 'folio', header: 'Folio (CRM nuevo)' },
   { key: 'id_tarea', header: 'ID Tarea' },
   { key: 'tipo_tarea', header: 'Tipo' },
   { key: 'fecha_inicial', header: 'Fecha Inicial (vencida)' },
@@ -161,7 +166,7 @@ export async function exportTareasVencidasRoute(req: Request, res: Response): Pr
 
   const vendedorIds = parseVendedorIds(req);
   const activoOnly = parseActivoOnly(req);
-  const rows = await getTareasVencidasForExport(getLegacyDb(), range.dateFrom, range.dateTo, vendedorIds, activoOnly);
+  const rows = await getTareasVencidasForExportBoth(knex, getLegacyDb(), range.dateFrom, range.dateTo, vendedorIds, activoOnly);
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="tareas-vencidas-${range.dateFrom}-a-${range.dateTo}.csv"`);

@@ -39,9 +39,28 @@ export interface WorkPlanActivity {
   asistentes: number | null;
   requerimientos: string[];
   notas: string | null;
+  /** Set by the app, never by the activity form (see ACTIVITY_STATES). */
+  estado: ActivityState;
+  /** A visit registered without having been planned - added to the plan already realizada. */
+  fuera_plan: boolean;
+  /** 'YYYY-MM-DD HH:MM:SS' when it was marked realizada. */
+  realizada_at: string | null;
+  /** The sales_visits row that completed it (visitas médicas only). */
+  visita_id: number | null;
 }
 
-export type WorkPlanActivityInput = Omit<WorkPlanActivity, 'id'>;
+export const ACTIVITY_STATES = ['planeada', 'realizada', 'cancelada'] as const;
+export type ActivityState = (typeof ACTIVITY_STATES)[number];
+
+/** What the activity form captures - status fields are managed separately. */
+export type WorkPlanActivityInput = Omit<WorkPlanActivity, 'id' | 'estado' | 'fuera_plan' | 'realizada_at' | 'visita_id'>;
+
+export interface PlanApproval {
+  por: string | null;
+  nombre: string | null;
+  /** 'YYYY-MM-DD HH:MM:SS' */
+  at: string;
+}
 
 export interface VentaObjetivos {
   nivel_contratos: string | null;
@@ -53,6 +72,8 @@ export interface VentaObjetivos {
 }
 
 export interface WorkPlan {
+  /** null until the month's plan row exists (first activity, header or approval saved). */
+  plan_id: number | null;
   vendedor_id: string;
   vendedor_nombre: string;
   year: number;
@@ -60,6 +81,9 @@ export interface WorkPlan {
   puesto: string | null;
   objetivos: string[];
   venta: VentaObjetivos;
+  aprobacion: PlanApproval | null;
+  /** Changes the vendedor made since the last approval (approval withdrawn until re-approved). */
+  cambios_desde_aprobacion: number;
   activities: WorkPlanActivity[];
 }
 
@@ -132,6 +156,24 @@ export async function listPlanVendedores(db: Knex): Promise<PlanVendedor[]> {
     .sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
 
+/** Specific vendedores (a gerente's team), active or not, by name. */
+export async function listVendedoresByIds(db: Knex, ids: string[]): Promise<PlanVendedor[]> {
+  const out: PlanVendedor[] = [];
+  for (let i = 0; i < ids.length; i += 1000) {
+    const rows = (await db('netsuite_employees as E')
+      .leftJoin('employee_details as D', 'D.employee_netsuite_id', 'E.netsuite_id')
+      .whereIn('E.netsuite_id', ids.slice(i, i + 1000))
+      .select('E.netsuite_id', 'E.entityid', 'D.nivel_contratos', 'D.nivel_otros_contratos')) as Array<{
+      netsuite_id: string;
+      entityid: string | null;
+      nivel_contratos: string | null;
+      nivel_otros_contratos: string | null;
+    }>;
+    rows.forEach((r) => out.push({ netsuite_id: r.netsuite_id, nombre: personName(r.entityid), nivel_contratos: r.nivel_contratos, nivel_otros_contratos: r.nivel_otros_contratos }));
+  }
+  return out.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
 export async function getVentaObjetivos(db: Knex, vendedorId: string): Promise<VentaObjetivos> {
   const [details, tiers] = await Promise.all([
     db('employee_details').where('employee_netsuite_id', vendedorId).select('nivel_contratos', 'nivel_otros_contratos').first() as Promise<
@@ -165,29 +207,62 @@ const ACTIVITY_COLUMNS = [
   'A.asistentes',
   'A.requerimientos',
   'A.notas',
+  'A.estado',
+  'A.fuera_plan',
+  'A.visita_id',
 ];
 
-type ActivityRow = Omit<WorkPlanActivity, 'requerimientos' | 'fecha'> & { fecha: string | Date; requerimientos: string | null };
+type ActivityRow = Omit<WorkPlanActivity, 'requerimientos' | 'fecha' | 'fuera_plan'> & {
+  fecha: string | Date;
+  requerimientos: string | null;
+  fuera_plan: boolean | number | null;
+};
 
 function toActivity(row: ActivityRow): WorkPlanActivity {
   const fecha = row.fecha instanceof Date ? row.fecha.toISOString().slice(0, 10) : String(row.fecha).slice(0, 10);
-  return { ...row, fecha, asistentes: row.asistentes === null ? null : Number(row.asistentes), requerimientos: parseJsonList(row.requerimientos) };
+  return {
+    ...row,
+    fecha,
+    asistentes: row.asistentes === null ? null : Number(row.asistentes),
+    requerimientos: parseJsonList(row.requerimientos),
+    estado: (ACTIVITY_STATES as readonly string[]).includes(row.estado) ? row.estado : 'planeada',
+    fuera_plan: Boolean(row.fuera_plan),
+    visita_id: row.visita_id === null ? null : Number(row.visita_id),
+  };
+}
+
+/** SQL Server's date/datetime would come back as JS Dates in the API's timezone - formatted in SQL
+ * instead so the day never shifts. */
+function selectActivity(db: Knex, qb: Knex.QueryBuilder): Knex.QueryBuilder {
+  return qb
+    .select(ACTIVITY_COLUMNS)
+    .select(db.raw('CONVERT(varchar(10), A.fecha, 23) as fecha'))
+    .select(db.raw('CONVERT(varchar(19), A.realizada_at, 120) as realizada_at'));
 }
 
 function activitiesQuery(db: Knex, planId: number): Knex.QueryBuilder {
-  return db(`${ACTIVITIES} as A`)
-    .where('A.plan_id', planId)
-    .select(ACTIVITY_COLUMNS)
-    // SQL Server's date would come back as a JS Date at local midnight - formatted in SQL instead so
-    // the day never shifts with the API's timezone.
-    .select(db.raw('CONVERT(varchar(10), A.fecha, 23) as fecha'))
+  return selectActivity(db, db(`${ACTIVITIES} as A`).where('A.plan_id', planId))
     .orderBy('A.fecha')
     .orderByRaw("COALESCE(A.hora, '99')")
     .orderBy('A.id');
 }
 
-async function findPlan(db: Knex, vendedorId: string, year: number, month: number): Promise<{ id: number; puesto: string | null; objetivos: string | null } | undefined> {
-  return db(PLANS).where({ vendedor_id: vendedorId, year, month }).select('id', 'puesto', 'objetivos').first();
+interface PlanRow {
+  id: number;
+  puesto: string | null;
+  objetivos: string | null;
+  aprobado_por: string | null;
+  aprobado_por_nombre: string | null;
+  aprobado_at: string | null;
+  cambios_desde_aprobacion: number;
+}
+
+export async function findPlan(db: Knex, vendedorId: string, year: number, month: number): Promise<PlanRow | undefined> {
+  return db(PLANS)
+    .where({ vendedor_id: vendedorId, year, month })
+    .select('id', 'puesto', 'objetivos', 'aprobado_por', 'aprobado_por_nombre', 'cambios_desde_aprobacion')
+    .select(db.raw('CONVERT(varchar(19), aprobado_at, 120) as aprobado_at'))
+    .first();
 }
 
 export async function getWorkPlan(db: Knex, vendedorId: string, year: number, month: number): Promise<WorkPlan> {
@@ -211,6 +286,7 @@ export async function getWorkPlan(db: Knex, vendedorId: string, year: number, mo
   const activities = plan ? ((await activitiesQuery(db, plan.id)) as ActivityRow[]).map(toActivity) : [];
 
   return {
+    plan_id: plan?.id ?? null,
     vendedor_id: vendedorId,
     vendedor_nombre: personName(employee?.entityid ?? null) || vendedorId,
     year,
@@ -218,11 +294,13 @@ export async function getWorkPlan(db: Knex, vendedorId: string, year: number, mo
     puesto,
     objetivos: parseJsonList(plan?.objetivos ?? null),
     venta,
+    aprobacion: plan?.aprobado_at ? { por: plan.aprobado_por, nombre: plan.aprobado_por_nombre, at: plan.aprobado_at } : null,
+    cambios_desde_aprobacion: Number(plan?.cambios_desde_aprobacion ?? 0),
     activities,
   };
 }
 
-async function ensurePlan(db: Knex, vendedorId: string, year: number, month: number): Promise<number> {
+export async function ensurePlan(db: Knex, vendedorId: string, year: number, month: number): Promise<number> {
   const existing = await findPlan(db, vendedorId, year, month);
   if (existing) return existing.id;
   const [inserted] = await db(PLANS).insert({ vendedor_id: vendedorId, year, month }).returning('id');
@@ -251,8 +329,64 @@ export async function createActivity(db: Knex, vendedorId: string, year: number,
 }
 
 /** The plan an activity belongs to - for the controller to check the caller may edit it. */
-export async function getActivityPlan(db: Knex, activityId: number): Promise<{ vendedor_id: string; year: number; month: number } | undefined> {
-  return db(`${ACTIVITIES} as A`).join(`${PLANS} as P`, 'P.id', 'A.plan_id').where('A.id', activityId).select('P.vendedor_id', 'P.year', 'P.month').first();
+export interface ActivityPlanRef {
+  plan_id: number;
+  vendedor_id: string;
+  year: number;
+  month: number;
+}
+
+export async function getActivityPlan(db: Knex, activityId: number): Promise<ActivityPlanRef | undefined> {
+  return db(`${ACTIVITIES} as A`)
+    .join(`${PLANS} as P`, 'P.id', 'A.plan_id')
+    .where('A.id', activityId)
+    .select('P.id as plan_id', 'P.vendedor_id', 'P.year', 'P.month')
+    .first();
+}
+
+export async function getActivity(db: Knex, activityId: number): Promise<WorkPlanActivity | undefined> {
+  const row = (await selectActivity(db, db(`${ACTIVITIES} as A`).where('A.id', activityId)).first()) as ActivityRow | undefined;
+  return row ? toActivity(row) : undefined;
+}
+
+/** planeada / cancelada, or realizada for an activity that isn't a visita médica (visits are
+ * completed by registering them - see salesVisitsRepository.ts). */
+export async function setActivityState(db: Knex, activityId: number, estado: ActivityState): Promise<void> {
+  await db(ACTIVITIES)
+    .where('id', activityId)
+    .update({ estado, realizada_at: estado === 'realizada' ? new Date() : null, updated_at: new Date() });
+}
+
+/** Gerencia approval of the month's plan - null clears it. Approving accepts every pending change. */
+export async function setPlanApproval(db: Knex, planId: number, by: { email: string | null; name: string | null } | null): Promise<void> {
+  const values = by
+    ? { aprobado_por: by.email, aprobado_por_nombre: by.name, aprobado_at: new Date(), cambios_desde_aprobacion: 0 }
+    : { aprobado_por: null, aprobado_por_nombre: null, aprobado_at: null, cambios_desde_aprobacion: 0 };
+  await db(PLANS).where('id', planId).update({ ...values, updated_at: new Date() });
+}
+
+/**
+ * A vendedor changed a plan that was approved (or already awaiting re-approval): the approval is
+ * withdrawn and the change counted, so the gerencia has to approve the new changes. A plan never
+ * approved isn't tracked - it's simply "por aprobar". Returns whether it was approved until now.
+ */
+export async function registerPlanChange(db: Knex, planId: number): Promise<{ wasApproved: boolean; tracked: boolean }> {
+  const plan = (await db(PLANS).where('id', planId).first('aprobado_at', 'cambios_desde_aprobacion')) as
+    | { aprobado_at: Date | string | null; cambios_desde_aprobacion: number }
+    | undefined;
+  if (!plan) return { wasApproved: false, tracked: false };
+  const wasApproved = plan.aprobado_at !== null;
+  if (!wasApproved && Number(plan.cambios_desde_aprobacion) === 0) return { wasApproved: false, tracked: false };
+  await db(PLANS)
+    .where('id', planId)
+    .update({
+      aprobado_por: null,
+      aprobado_por_nombre: null,
+      aprobado_at: null,
+      cambios_desde_aprobacion: db.raw('cambios_desde_aprobacion + 1'),
+      updated_at: new Date(),
+    });
+  return { wasApproved, tracked: true };
 }
 
 export async function updateActivity(db: Knex, activityId: number, input: WorkPlanActivityInput): Promise<void> {
@@ -298,7 +432,9 @@ export async function cloneWorkPlan(
     if (parseJsonList(target.objetivos).length === 0 && parseJsonList(source.objetivos).length > 0) header.objetivos = source.objetivos;
     if (Object.keys(header).length > 0) await trx(PLANS).where('id', targetId).update({ ...header, updated_at: new Date() });
 
-    const rows = activities.map(({ id: _id, ...activity }) => ({
+    // Copied as a fresh plan: all planeada again (status columns take their defaults), whatever
+    // happened to each activity in the source month.
+    const rows = activities.map(({ id: _id, estado: _e, fuera_plan: _f, realizada_at: _r, visita_id: _v, ...activity }) => ({
       plan_id: targetId,
       ...activityValues({ ...activity, fecha: mapToMonth(activity.fecha, to.year, to.month) }),
     }));

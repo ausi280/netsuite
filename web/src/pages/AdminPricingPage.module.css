@@ -3,11 +3,14 @@
 }
 
 .title {
-  font-size: 24px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
 }
 
 .subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-secondary);
   margin-top: 4px;
 }
@@ -20,14 +23,19 @@
 .notas {
   width: 100%;
   min-width: 220px;
-  padding: 6px 8px;
-  font-size: 14px;
+  padding: 8px 14px;
+  font-size: 13px;
   font-family: var(--font-body);
-  border: 1px solid var(--color-neutral-300);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-white);
   color: var(--color-neutral-900);
   resize: vertical;
+}
+
+.notas:focus {
+  outline: none;
+  border-color: var(--color-primary);
 }
 
 .inputWrap {
@@ -38,17 +46,23 @@
 
 .input {
   width: 88px;
-  padding: 6px 8px;
-  font-size: 14px;
+  padding: 8px 14px;
+  font-size: 13px;
   font-family: var(--font-body);
-  border: 1px solid var(--color-neutral-300);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
   background: var(--color-white);
   color: var(--color-neutral-900);
   font-variant-numeric: tabular-nums;
 }
 
-.inputInvalid {
+.input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.inputInvalid,
+.inputInvalid:focus {
   border-color: var(--color-danger);
 }
 
@@ -63,10 +77,10 @@
   background: var(--color-primary);
   color: var(--color-white);
   border: none;
-  border-radius: var(--radius-md);
-  padding: 6px 16px;
-  font-size: 14px;
-  font-weight: 600;
+  border-radius: var(--radius-pill);
+  padding: 9px 20px;
+  font-size: 13.5px;
+  font-weight: 500;
   font-family: var(--font-body);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-fluent);

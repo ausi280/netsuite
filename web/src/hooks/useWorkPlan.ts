@@ -4,11 +4,16 @@ import {
   createWorkPlanActivity,
   deleteWorkPlanActivity,
   fetchWorkPlan,
+  fetchWorkPlanTeam,
+  registerWorkPlanVisit,
+  saveWorkPlanGoals,
   saveWorkPlanHeader,
+  setWorkPlanActivityState,
+  setWorkPlanApproval,
   updateWorkPlanActivity,
   type WorkPlanTarget,
 } from '../api/reportsApi';
-import type { WorkPlanActivityInput } from '../api/types';
+import type { WorkPlanActivityInput, WorkPlanActivityState, WorkPlanVisitInput } from '../api/types';
 import { useApiToken } from '../auth/useApiToken';
 
 export function useWorkPlan(month: number, year: number, vendedor: string) {
@@ -51,6 +56,34 @@ export function useSaveWorkPlanActivity() {
 
 export function useDeleteWorkPlanActivity() {
   return useWorkPlanMutation((token, id: number) => deleteWorkPlanActivity(token, id));
+}
+
+export function useWorkPlanTeam(month: number, year: number, enabled: boolean) {
+  const { getAccessToken } = useApiToken();
+
+  return useQuery({
+    queryKey: ['work-plan', 'team', month, year],
+    queryFn: async () => fetchWorkPlanTeam(await getAccessToken(), month, year),
+    enabled,
+  });
+}
+
+export function useSaveWorkPlanGoals() {
+  return useWorkPlanMutation((token, { target, goal }: { target: WorkPlanTarget; goal: { visitas: number; prospectos: number } }) =>
+    saveWorkPlanGoals(token, target, goal),
+  );
+}
+
+export function useSetWorkPlanApproval() {
+  return useWorkPlanMutation((token, { target, aprobado }: { target: WorkPlanTarget; aprobado: boolean }) => setWorkPlanApproval(token, target, aprobado));
+}
+
+export function useSetWorkPlanActivityState() {
+  return useWorkPlanMutation((token, { id, estado }: { id: number; estado: WorkPlanActivityState }) => setWorkPlanActivityState(token, id, estado));
+}
+
+export function useRegisterWorkPlanVisit() {
+  return useWorkPlanMutation((token, input: WorkPlanVisitInput) => registerWorkPlanVisit(token, input));
 }
 
 export function useCloneWorkPlan() {

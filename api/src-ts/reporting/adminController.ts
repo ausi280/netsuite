@@ -3,6 +3,7 @@ import knex from '../db/connection';
 import { paramString } from './controller';
 import { listEntityConfigs } from './entityRegistry';
 import { PermissionsRepository } from './permissionsRepository';
+import { listPeopleforceManagers } from './asistenciaRepository';
 import { isSensitiveActionAllowed } from './auth/sensitiveActions';
 import type { PermissionKey } from './types';
 
@@ -27,6 +28,9 @@ const VALID_ENTITY_KEYS = new Set<string>([
   'postventa',
   'logistica_reporte',
   'administracion',
+  'medicos_argentina',
+  'asistencia',
+  'crm_all',
 ]);
 
 /** Every admin route here requires isAdmin; a 403 is the correct response for everyone else - these endpoints manage OTHER people's access. */
@@ -46,7 +50,7 @@ export async function listUsers(req: Request, res: Response): Promise<void> {
   res.status(200).json({ success: true, data });
 }
 
-/** PATCH /api/reports/admin/users/:oid — body: { isAdmin, allowedEntities: string[], allowedSubsidiaries: string[] }. Unknown entity keys are silently dropped, never trusted as-is. */
+/** PATCH /api/reports/admin/users/:oid — body: { isAdmin, allowedEntities: string[], allowedSubsidiaries: string[], peopleforceId?: number | null }. Unknown entity keys are silently dropped, never trusted as-is. */
 export async function updateUserPermissions(req: Request, res: Response): Promise<void> {
   if (!requireAdmin(req, res)) return;
 
@@ -55,6 +59,7 @@ export async function updateUserPermissions(req: Request, res: Response): Promis
     isAdmin?: unknown;
     allowedEntities?: unknown;
     allowedSubsidiaries?: unknown;
+    peopleforceId?: unknown;
   };
 
   const isAdmin = Boolean(body.isAdmin);
@@ -67,13 +72,34 @@ export async function updateUserPermissions(req: Request, res: Response): Promis
     (value): value is string => typeof value === 'string' && value.trim() !== '',
   );
 
-  const updated = await permissionsRepository.updateUserPermissions(oid, { isAdmin, allowedEntities, allowedSubsidiaries });
+  // Omitted = unchanged; null = automatic (email). A number must be a real PeopleForce employee.
+  let peopleforceId: number | null | undefined;
+  if (body.peopleforceId === null) peopleforceId = null;
+  else if (body.peopleforceId !== undefined) {
+    const id = Number(body.peopleforceId);
+    const exists = Number.isInteger(id) && id > 0 && (await knex('peopleforce_employees').where({ peopleforce_id: id }).first('peopleforce_id'));
+    if (!exists) {
+      res.status(400).json({ success: false, message: 'Empleado de PeopleForce inválido.' });
+      return;
+    }
+    peopleforceId = id;
+  }
+
+  const updated = await permissionsRepository.updateUserPermissions(oid, { isAdmin, allowedEntities, allowedSubsidiaries, peopleforceId });
   if (!updated) {
     res.status(404).json({ success: false, message: `No user registered for oid ${oid}.` });
     return;
   }
 
   res.status(200).json({ success: true });
+}
+
+/** GET /api/reports/admin/peopleforce-managers — active PeopleForce employees with at least one active
+ * report, for the "jefe en PeopleForce" picker on the users screen. */
+export async function listPeopleforceManagersRoute(req: Request, res: Response): Promise<void> {
+  if (!requireAdmin(req, res)) return;
+  const data = await listPeopleforceManagers(knex);
+  res.status(200).json({ success: true, data });
 }
 
 /** Pricing is NOT gated by isAdmin - only the named people in sensitiveActions.ts may see or edit it. */

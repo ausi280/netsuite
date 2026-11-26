@@ -45,8 +45,8 @@
 
 .retryButton {
   margin-top: 4px;
-  padding: 8px 18px;
-  border-radius: var(--radius-md);
+  padding: 9px 20px;
+  border-radius: var(--radius-pill);
   border: none;
   background: var(--color-primary);
   color: var(--color-white);

@@ -5,7 +5,7 @@ import { MulterError } from 'multer';
 import { buildEntraAuthMiddleware } from './auth/entraAuth';
 import { buildPermissionsMiddleware } from './auth/permissionsMiddleware';
 import { exportEntityRows, getEntityRowDetail, getPartidaAnalytics, listEntitySummaries, listEntityRows, listSubsidiaryOptions } from './controller';
-import { listPricing, listUsers, updatePricingDiscount, updateUserPermissions } from './adminController';
+import { listPricing, listUsers, updatePricingDiscount, updateUserPermissions, listPeopleforceManagersRoute } from './adminController';
 import {
   getCommissionsExportRoute,
   getCommissionsPdfRoute,
@@ -27,14 +27,39 @@ import {
   cloneWorkPlanRoute,
   createWorkPlanActivityRoute,
   deleteWorkPlanActivityRoute,
+  exportWorkPlanRoute,
+  exportWorkPlanTeamRoute,
+  getVisitSignatureRoute,
   getWorkPlanPdfRoute,
   getWorkPlanRoute,
+  getWorkPlanTeamRoute,
+  registerVisitRoute,
+  saveWorkPlanGoalsRoute,
   saveWorkPlanHeaderRoute,
   searchWorkPlanCatalogRoute,
+  setWorkPlanActivityStateRoute,
+  setWorkPlanApprovalRoute,
   updateWorkPlanActivityRoute,
 } from './salesWorkPlanController';
+import {
+  assignLeadsRoute,
+  cancelLeadRoute,
+  checkDuplicatesRoute,
+  createLeadRoute,
+  exportLeadsRoute,
+  getCrmMetaRoute,
+  getLeadRoute,
+  listLeadsRoute,
+  moveLeadStageRoute,
+  qualifyLeadRoute,
+  reactivateLeadRoute,
+  searchCrmMedicosRoute,
+  updateLeadRoute,
+} from './crmLeadsController';
+import { createTaskRoute, finishTaskRoute, getAlertsRoute, getCalendarRoute, getTaskBoardRoute } from './crmTasksController';
 import { chargeDomiciledRoute } from './paymentsChargeController';
-import { getHrAnalyticsRoute, getHrDailyRoute, getHrLeaveRoute, getHrSummaryRoute } from './hrController';
+import { getAsistenciaRoute } from './asistenciaController';
+import { getHrAnalyticsRoute, getHrDailyRoute, getHrEmployeesRoute, getHrLeaveRoute, getHrSummaryRoute } from './hrController';
 import { createLogisticaTicketRoute, logisticaUpload } from './logisticaTicketController';
 import { searchLogisticaContractsRoute } from './logisticaContractSearch';
 import {
@@ -72,6 +97,8 @@ import {
   saveCobranzaIncentivesRoute,
 } from './cobranzaCommissionsController';
 import { exportNotesReportRoute, listNotesReportRoute } from './notesReportController';
+import { exportColombiaRenovacionesRoute, listColombiaRenovacionesRoute } from './colombiaRenovacionesController';
+import { exportMedicosArgentinaRoute, getMedicosArgentinaRoute } from './medicosArgentinaController';
 import { exportContratosReportRoute, listContratosReportRoute } from './contratosReportController';
 import {
   exportPostventaRoute,
@@ -120,6 +147,7 @@ export function buildReportingRouter(): Router {
   // and "users" as an id value.
   router.get('/admin/users', listUsers);
   router.patch('/admin/users/:oid', updateUserPermissions);
+  router.get('/admin/peopleforce-managers', listPeopleforceManagersRoute);
   router.get('/admin/pricing', listPricing);
   router.patch('/admin/pricing/:id', updatePricingDiscount);
   // Must be registered before /:entity/:id, or that route would swallow "commissions"/"vendedores" as an id value.
@@ -153,6 +181,33 @@ export function buildReportingRouter(): Router {
   router.post('/work-plans/clone', cloneWorkPlanRoute);
   router.get('/work-plans/pdf', getWorkPlanPdfRoute);
   router.get('/work-plans/catalog/:catalog', searchWorkPlanCatalogRoute);
+  router.get('/work-plans/team', getWorkPlanTeamRoute);
+  router.get('/work-plans/team/export', exportWorkPlanTeamRoute);
+  router.get('/work-plans/export', exportWorkPlanRoute);
+  router.put('/work-plans/goals', saveWorkPlanGoalsRoute);
+  router.put('/work-plans/approval', setWorkPlanApprovalRoute);
+  router.put('/work-plans/activities/:id/estado', setWorkPlanActivityStateRoute);
+  router.post('/work-plans/visits', registerVisitRoute);
+  router.get('/work-plans/visits/:id/firma', getVisitSignatureRoute);
+  // CRM leads (M2) - app-owned tables. Must be registered before /:entity/:id as well.
+  router.get('/crm/meta', getCrmMetaRoute);
+  router.get('/crm/catalog/medicos', searchCrmMedicosRoute);
+  router.get('/crm/leads', listLeadsRoute);
+  router.get('/crm/leads/export', exportLeadsRoute);
+  router.post('/crm/leads/duplicates', checkDuplicatesRoute);
+  router.post('/crm/leads/assign', assignLeadsRoute);
+  router.post('/crm/leads', createLeadRoute);
+  router.get('/crm/leads/:id', getLeadRoute);
+  router.put('/crm/leads/:id', updateLeadRoute);
+  router.post('/crm/leads/:id/calificar', qualifyLeadRoute);
+  router.post('/crm/leads/:id/etapa', moveLeadStageRoute);
+  router.post('/crm/leads/:id/cancelar', cancelLeadRoute);
+  router.post('/crm/leads/:id/reactivar', reactivateLeadRoute);
+  router.post('/crm/leads/:id/tasks', createTaskRoute);
+  router.get('/crm/tasks', getTaskBoardRoute);
+  router.post('/crm/tasks/:id/finish', finishTaskRoute);
+  router.get('/crm/calendar', getCalendarRoute);
+  router.get('/crm/alerts', getAlertsRoute);
   // HR Report is a bespoke, admin-only, feature (PeopleForce employees, synced
   // into peopleforce_employees) - not part of the generic entity registry, so these must be registered before
   // /:entity/analytics, or that route would swallow "hr" as an entity key and 404 (it isn't a
@@ -161,6 +216,8 @@ export function buildReportingRouter(): Router {
   router.get('/hr/analytics', getHrAnalyticsRoute);
   router.get('/hr/leave', getHrLeaveRoute);
   router.get('/hr/daily', getHrDailyRoute);
+  router.get('/hr/employees', getHrEmployeesRoute);
+  router.get('/asistencia', getAsistenciaRoute);
   // Logística ticket form (Zammad) - open to any signed-in user, no allowedEntities gate. Must be
   // registered before /:entity/export, or that route would swallow "logistica" as an entity key.
   router.post('/logistica/ticket', logisticaUpload.array('attachment', 10), createLogisticaTicketRoute);
@@ -220,6 +277,11 @@ export function buildReportingRouter(): Router {
   // that route would swallow "notas" as an entity key and 404.
   router.get('/notas', listNotesReportRoute);
   router.get('/notas/export', exportNotesReportRoute);
+  // Renovaciones Colombia (live NetSuite query, date-filtered) - bespoke, same reason as /notas.
+  router.get('/colombia-renovaciones', listColombiaRenovacionesRoute);
+  router.get('/colombia-renovaciones/export', exportColombiaRenovacionesRoute);
+  router.get('/medicos-argentina', getMedicosArgentinaRoute);
+  router.get('/medicos-argentina/export', exportMedicosArgentinaRoute);
   // Reporte Contratos (wide per-contract export mirroring a legacy reference spreadsheet) is
   // likewise bespoke, not a generic ENTITY_REGISTRY entity - must be registered before
   // /:entity/export, or that route would swallow "contratos-report" as an entity key and 404.

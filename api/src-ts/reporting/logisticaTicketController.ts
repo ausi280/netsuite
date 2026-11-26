@@ -198,8 +198,16 @@ async function postDirect(
     });
   } catch (error: any) {
     if (error?.response || !direct.fallbackToRelay) throw error;
-    console.warn(`[logistica] direct Zammad call got no response (${error?.code ?? error?.message}), falling back to relay`);
-    return postViaRelay();
+    const directError = `${error?.code ?? 'NO_RESPONSE'}: ${error?.message ?? 'no response'}`;
+    console.warn(`[logistica] direct Zammad call to ${direct.url} got no response (${directError}), falling back to relay`);
+    try {
+      return await postViaRelay();
+    } catch (relayError: any) {
+      // Keep the direct failure visible - otherwise only the relay's error (e.g. Imunify360) surfaces
+      // and it looks like direct mode was never attempted.
+      relayError.directError = directError;
+      throw relayError;
+    }
   }
 }
 
@@ -317,7 +325,8 @@ export async function createLogisticaTicketRoute(req: Request, res: Response): P
     // Which host actually answered (direct Zammad vs zammad-relay.php) - both sit behind host-level
     // bot protection, and the error body alone doesn't say which one blocked us.
     const via = error?.config?.url ?? null;
-    console.error(`[logistica] ticket creation failed (${status}) via ${via}: ${message}`);
-    res.status(status).json({ success: false, message, mode: direct.mode, via });
+    const directError: string | undefined = error?.directError;
+    console.error(`[logistica] ticket creation failed (${status}) via ${via}: ${message}${directError ? ` | direct attempt failed first: ${directError}` : ''}`);
+    res.status(status).json({ success: false, message, mode: direct.mode, via, ...(directError ? { directError } : {}) });
   }
 }

@@ -8,14 +8,15 @@
 .chartStack {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .tile {
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 24px 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -23,15 +24,17 @@
 
 .value {
   font-family: var(--font-display);
-  font-size: 36px;
+  font-size: var(--text-kpi-small);
   font-weight: 700;
-  color: var(--color-neutral-900);
+  line-height: 1;
+  margin-bottom: 4px;
+  color: var(--color-primary);
 }
 
 .label {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-neutral-900);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-secondary);
 }
 
 .hint {
@@ -40,7 +43,7 @@
 }
 
 .nuevo {
-  background: var(--color-primary-soft);
+  background: var(--color-primary-10);
 }
 
 .nuevo .value {

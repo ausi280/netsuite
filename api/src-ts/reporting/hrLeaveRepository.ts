@@ -53,19 +53,41 @@ export interface HrLeaveReport {
   upcoming: HrLeaveUpcomingRow[];
 }
 
+/** HR report country keys -> PeopleForce location_name values. The keys are a fixed whitelist, so
+ * these literals are the only thing that ever reaches the SQL (never caller text). */
+const COUNTRY_LOCATIONS: Record<string, string[]> = {
+  Mexico: ['México', 'Mexico'],
+  Brazil: ['Brasil', 'Brazil'],
+  Colombia: ['Colombia'],
+  Peru: ['Perú', 'Peru'],
+  Argentina: ['Argentina'],
+};
+
+export const HR_COUNTRY_KEYS = Object.keys(COUNTRY_LOCATIONS);
+
+const inList = (country: string) => COUNTRY_LOCATIONS[country].map((n) => `N'${n.replace(/'/g, "''")}'`).join(', ');
+
+/** Restricts a query over peopleforce_leave_requests (aliased L) to one country's employees; '' for LATAM. */
+function leaveCountrySql(country: string | null): string {
+  if (!country || !COUNTRY_LOCATIONS[country]) return '';
+  return ` AND EXISTS (SELECT 1 FROM peopleforce_employees PC WHERE PC.peopleforce_id = L.employee_id AND PC.location_name IN (${inList(country)}))`;
+}
+
 const toRows = (rows: Array<{ grp: string | null; cnt: number | string | null }>): HrBreakdownRow[] =>
   rows.filter((r) => r.grp).map((r) => ({ key: String(r.grp).trim(), count: Number(r.cnt ?? 0) }));
 
 const toDateText = (value: unknown): string | null => (value instanceof Date ? value.toISOString().slice(0, 10) : value ? String(value).slice(0, 10) : null);
 
-export async function getHrLeaveReport(db: Knex, year: number): Promise<HrLeaveReport> {
-  const vacationFilter = `L.leave_type_id = ${VACACIONES_LEAVE_TYPE_ID} AND L.state = 'approved' AND YEAR(E.entry_date) = ?`;
+/** `country` null = all of LATAM; otherwise one of HR_COUNTRY_KEYS (by the employee's PeopleForce location). */
+export async function getHrLeaveReport(db: Knex, year: number, country: string | null = null): Promise<HrLeaveReport> {
+  const cf = leaveCountrySql(country);
+  const vacationFilter = `L.leave_type_id = ${VACACIONES_LEAVE_TYPE_ID} AND L.state = 'approved' AND YEAR(E.entry_date) = ?${cf}`;
 
   const [yearsRows, summaryRows, pendingRows, todayRows, byMonth, byDepartment, byType, byState, upcomingRows] = await Promise.all([
     db.raw(`SELECT DISTINCT YEAR(starts_on) AS y FROM peopleforce_leave_requests WHERE starts_on IS NOT NULL ORDER BY y`),
     db.raw(`SELECT SUM(E.entry_amount) AS days, COUNT(DISTINCT L.employee_id) AS employees FROM ${ENTRIES_SQL} WHERE ${vacationFilter}`, [year]),
-    db.raw(`SELECT COUNT(*) AS n FROM peopleforce_leave_requests WHERE state = 'pending'`),
-    db.raw(`SELECT COUNT(DISTINCT L.employee_id) AS n FROM ${ENTRIES_SQL} WHERE L.state = 'approved' AND E.entry_date = CAST(GETDATE() AS date)`),
+    db.raw(`SELECT COUNT(*) AS n FROM peopleforce_leave_requests L WHERE L.state = 'pending'${cf}`),
+    db.raw(`SELECT COUNT(DISTINCT L.employee_id) AS n FROM ${ENTRIES_SQL} WHERE L.state = 'approved' AND E.entry_date = CAST(GETDATE() AS date)${cf}`),
     db.raw(
       `SELECT FORMAT(E.entry_date, 'yyyy-MM') AS grp, SUM(E.entry_amount) AS cnt FROM ${ENTRIES_SQL}
        WHERE ${vacationFilter} GROUP BY FORMAT(E.entry_date, 'yyyy-MM') ORDER BY grp`,
@@ -78,13 +100,13 @@ export async function getHrLeaveReport(db: Knex, year: number): Promise<HrLeaveR
       [year],
     ),
     db.raw(
-      `SELECT LTRIM(RTRIM(leave_type_name)) AS grp, COUNT(*) AS cnt FROM peopleforce_leave_requests
-       WHERE state = 'approved' AND YEAR(starts_on) = ? GROUP BY LTRIM(RTRIM(leave_type_name)) ORDER BY cnt DESC`,
+      `SELECT LTRIM(RTRIM(L.leave_type_name)) AS grp, COUNT(*) AS cnt FROM peopleforce_leave_requests L
+       WHERE L.state = 'approved' AND YEAR(L.starts_on) = ?${cf} GROUP BY LTRIM(RTRIM(L.leave_type_name)) ORDER BY cnt DESC`,
       [year],
     ),
     db.raw(
-      `SELECT state AS grp, COUNT(*) AS cnt FROM peopleforce_leave_requests
-       WHERE YEAR(starts_on) = ? GROUP BY state ORDER BY cnt DESC`,
+      `SELECT L.state AS grp, COUNT(*) AS cnt FROM peopleforce_leave_requests L
+       WHERE YEAR(L.starts_on) = ?${cf} GROUP BY L.state ORDER BY cnt DESC`,
       [year],
     ),
     db.raw(
@@ -94,7 +116,7 @@ export async function getHrLeaveReport(db: Knex, year: number): Promise<HrLeaveR
        LEFT JOIN peopleforce_employees P ON P.peopleforce_id = L.employee_id
        WHERE L.state IN ('approved', 'pending')
          AND L.ends_on >= CAST(GETDATE() AS date)
-         AND L.starts_on <= DATEADD(day, 30, CAST(GETDATE() AS date))
+         AND L.starts_on <= DATEADD(day, 30, CAST(GETDATE() AS date))${cf}
        ORDER BY L.starts_on, employee`,
     ),
   ]);
@@ -136,11 +158,12 @@ export interface HrDailyRow {
 
 /** Active headcount and people on leave per day over the last `days` days, from
  * peopleforce_daily_snapshots - starts on the first day the snapshot ran, no earlier. */
-export async function getHrDailyHistory(db: Knex, days: number): Promise<HrDailyRow[]> {
+export async function getHrDailyHistory(db: Knex, days: number, country: string | null = null): Promise<HrDailyRow[]> {
+  const cf = country && COUNTRY_LOCATIONS[country] ? ` AND location_name IN (${inList(country)})` : '';
   const rows = (await db.raw(
     `SELECT CONVERT(char(10), snapshot_date, 23) AS d, COUNT(*) AS active, SUM(CASE WHEN on_leave = 1 THEN 1 ELSE 0 END) AS on_leave
      FROM peopleforce_daily_snapshots
-     WHERE snapshot_date >= DATEADD(day, -?, CAST(GETDATE() AS date))
+     WHERE snapshot_date >= DATEADD(day, -?, CAST(GETDATE() AS date))${cf}
      GROUP BY snapshot_date
      ORDER BY snapshot_date`,
     [days],

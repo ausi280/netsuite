@@ -1,0 +1,473 @@
+{
+ "_source": "Legacy CRM Cryo.dbo, empresa 1 (Cryo-Cell de México), active rows only, read on 2026-11-26. legacy_id = the Cryo.dbo id.",
+ "tipos_canal": [
+  {
+   "legacy_id": 1,
+   "nombre": "Internet",
+   "digital": true
+  },
+  {
+   "legacy_id": 2,
+   "nombre": "Evento",
+   "digital": false
+  },
+  {
+   "legacy_id": 4,
+   "nombre": "Recomienda",
+   "digital": false
+  },
+  {
+   "legacy_id": 7,
+   "nombre": "Oficina y Recepción de llamadas",
+   "digital": false
+  },
+  {
+   "legacy_id": 8,
+   "nombre": "Visitador Médico",
+   "digital": false
+  },
+  {
+   "legacy_id": 9,
+   "nombre": "Trabajo Asesor",
+   "digital": false
+  },
+  {
+   "legacy_id": 11,
+   "nombre": "Otros",
+   "digital": false
+  },
+  {
+   "legacy_id": 13,
+   "nombre": "Contact Center",
+   "digital": false
+  },
+  {
+   "legacy_id": 14,
+   "nombre": "DentCell",
+   "digital": false
+  },
+  {
+   "legacy_id": 15,
+   "nombre": "CryoLab",
+   "digital": false
+  },
+  {
+   "legacy_id": 60,
+   "nombre": "Cobranza",
+   "digital": false
+  }
+ ],
+ "canales": [
+  {
+   "legacy_id": 1,
+   "nombre": "Página de la empresa",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 2,
+   "nombre": "Google ads",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 3,
+   "nombre": "Facebook",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 4,
+   "nombre": "Twitter",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 5,
+   "nombre": "Youtube",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 31,
+   "nombre": "Whatsapp",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 108,
+   "nombre": "Mesa de regalo",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 111,
+   "nombre": "Instagram",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 249,
+   "nombre": "Influencer",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 254,
+   "nombre": "Recontratación (página de la empresa)",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 327,
+   "nombre": "Wati",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 336,
+   "nombre": "Facebook para whatsapp",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 337,
+   "nombre": "Facebook Ads local",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 380,
+   "nombre": "AmmaMKT",
+   "tipo_legacy_id": 1
+  },
+  {
+   "legacy_id": 6,
+   "nombre": "Expo",
+   "tipo_legacy_id": 2
+  },
+  {
+   "legacy_id": 117,
+   "nombre": "Actividades en hospitales",
+   "tipo_legacy_id": 2
+  },
+  {
+   "legacy_id": 120,
+   "nombre": "Actividades con doctores",
+   "tipo_legacy_id": 2
+  },
+  {
+   "legacy_id": 257,
+   "nombre": "Recontratación",
+   "tipo_legacy_id": 2
+  },
+  {
+   "legacy_id": 225,
+   "nombre": "Cliente Actual que nos buscó",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 226,
+   "nombre": "Cliente Nuevo en su contrato",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 227,
+   "nombre": "Médico para Condonar Anualidad",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 228,
+   "nombre": "Landing Page",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 229,
+   "nombre": "Programa referidos (llamadas salientes)",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 260,
+   "nombre": "Recontratación",
+   "tipo_legacy_id": 4
+  },
+  {
+   "legacy_id": 123,
+   "nombre": "Oficina",
+   "tipo_legacy_id": 7
+  },
+  {
+   "legacy_id": 126,
+   "nombre": "Llama por folleto/revista",
+   "tipo_legacy_id": 7
+  },
+  {
+   "legacy_id": 129,
+   "nombre": "Llama por anuncio /Promoción /Venta Especial",
+   "tipo_legacy_id": 7
+  },
+  {
+   "legacy_id": 138,
+   "nombre": "Llamada saliente",
+   "tipo_legacy_id": 7
+  },
+  {
+   "legacy_id": 194,
+   "nombre": "Ingenes",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 207,
+   "nombre": "Médicos",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 208,
+   "nombre": "Asistentes",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 209,
+   "nombre": "Contacto o Amigo del asesor",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 210,
+   "nombre": "Personal de Ultrasonidos (inlcuidos médicos)",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 211,
+   "nombre": "Personal de Psicoprofilácticos",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 212,
+   "nombre": "Personal (no enfermeras) de hospital o clínica",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 263,
+   "nombre": "Recontratación",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 382,
+   "nombre": "Clínica Nascere",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 386,
+   "nombre": "Real San Jose",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 412,
+   "nombre": "NIPT",
+   "tipo_legacy_id": 8
+  },
+  {
+   "legacy_id": 144,
+   "nombre": "Médicos",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 145,
+   "nombre": "Asistentes",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 146,
+   "nombre": "Personal (no enfermeras) de hospital o clínica",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 147,
+   "nombre": "Contacto o Amigo del asesor",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 148,
+   "nombre": "Personal de Ultrasonidos (inlcuidos médicos)",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 149,
+   "nombre": "Personal de Psicoprofilácticos",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 150,
+   "nombre": "Quirófano - Sala de labor -enfermeras",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 204,
+   "nombre": "Recontratación",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 385,
+   "nombre": "Ingenes",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 387,
+   "nombre": "Real San Jose",
+   "tipo_legacy_id": 9
+  },
+  {
+   "legacy_id": 186,
+   "nombre": "Otro",
+   "tipo_legacy_id": 11
+  },
+  {
+   "legacy_id": 240,
+   "nombre": "Reembolso (Certificado de Regalo)",
+   "tipo_legacy_id": 11
+  },
+  {
+   "legacy_id": 243,
+   "nombre": "GDL",
+   "tipo_legacy_id": 13
+  },
+  {
+   "legacy_id": 244,
+   "nombre": "CDMX",
+   "tipo_legacy_id": 13
+  },
+  {
+   "legacy_id": 268,
+   "nombre": "Asistentes y personal de consultorios",
+   "tipo_legacy_id": 14
+  },
+  {
+   "legacy_id": 271,
+   "nombre": "Dentistas",
+   "tipo_legacy_id": 14
+  },
+  {
+   "legacy_id": 274,
+   "nombre": "Referidos de Oficina (llamadas saliente)",
+   "tipo_legacy_id": 14
+  },
+  {
+   "legacy_id": 277,
+   "nombre": "Recomendados",
+   "tipo_legacy_id": 14
+  },
+  {
+   "legacy_id": 280,
+   "nombre": "Otros",
+   "tipo_legacy_id": 14
+  },
+  {
+   "legacy_id": 283,
+   "nombre": "Médicos",
+   "tipo_legacy_id": 15
+  },
+  {
+   "legacy_id": 284,
+   "nombre": "Laboratorio",
+   "tipo_legacy_id": 15
+  },
+  {
+   "legacy_id": 285,
+   "nombre": "Visitador",
+   "tipo_legacy_id": 15
+  },
+  {
+   "legacy_id": 286,
+   "nombre": "Asistente",
+   "tipo_legacy_id": 15
+  },
+  {
+   "legacy_id": 287,
+   "nombre": "Otros",
+   "tipo_legacy_id": 15
+  },
+  {
+   "legacy_id": 414,
+   "nombre": "Recomienda",
+   "tipo_legacy_id": 60
+  },
+  {
+   "legacy_id": 415,
+   "nombre": "Recontratación",
+   "tipo_legacy_id": 60
+  }
+ ],
+ "motivos": [
+  {
+   "legacy_id": 1,
+   "nombre": "Se adelantó el bebé"
+  },
+  {
+   "legacy_id": 3,
+   "nombre": "Creen que no sirve"
+  },
+  {
+   "legacy_id": 4,
+   "nombre": "Se fue con la competencia"
+  },
+  {
+   "legacy_id": 6,
+   "nombre": "Datos de contacto incorrectos"
+  },
+  {
+   "legacy_id": 7,
+   "nombre": "Prefiere parto humanizado (en agua)"
+  },
+  {
+   "legacy_id": 10,
+   "nombre": "No está embarazada"
+  },
+  {
+   "legacy_id": 11,
+   "nombre": "Sin posibilidad económica"
+  },
+  {
+   "legacy_id": 12,
+   "nombre": "No se logró contactar"
+  },
+  {
+   "legacy_id": 13,
+   "nombre": "No dio explicación"
+  },
+  {
+   "legacy_id": 14,
+   "nombre": "Perdió al bebé"
+  },
+  {
+   "legacy_id": 16,
+   "nombre": "No son candidatos - Historia clínica afirmativa"
+  },
+  {
+   "legacy_id": 17,
+   "nombre": "Donará el cordón"
+  },
+  {
+   "legacy_id": 18,
+   "nombre": "Prospecto Duplicado"
+  },
+  {
+   "legacy_id": 19,
+   "nombre": "Nos buscó para pagar su anualidad"
+  },
+  {
+   "legacy_id": 20,
+   "nombre": "Se atenderá en Hospital Público"
+  },
+  {
+   "legacy_id": 23,
+   "nombre": "No está interesada en recibir la información"
+  },
+  {
+   "legacy_id": 25,
+   "nombre": "Ginecólogo no recomienda"
+  },
+  {
+   "legacy_id": 140,
+   "nombre": "Buscaba encapsulado/pastillas de placenta"
+  },
+  {
+   "legacy_id": 143,
+   "nombre": "Indica que no solicitó información"
+  },
+  {
+   "legacy_id": 146,
+   "nombre": "Indica que no registró sus datos"
+  },
+  {
+   "legacy_id": 149,
+   "nombre": "Cuelga las llamadas y no responde msjes"
+  }
+ ]
+}

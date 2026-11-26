@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { BANDEJA, crmComercialRows, mapOwnersToLegacy } from './crmLegacyBridge';
 
 /**
  * "Comercial" - how many "Tarea" (follow-up task) rows each prospecto accumulated before being
@@ -103,8 +104,17 @@ async function getProspectoRows(legacyDb: Knex, fechaInicial: string, fechaFinal
     ) as unknown as Promise<RawProspectoRow[]>;
 }
 
-export async function getProspectosPorTareas(legacyDb: Knex, fechaInicial: string, fechaFinal: string): Promise<ComercialReportResult> {
+/** db (the app's own database) adds the new CRM's leads while both CRMs run side by side - see crmLegacyBridge.ts. */
+export async function getProspectosPorTareas(legacyDb: Knex, fechaInicial: string, fechaFinal: string, db?: Knex): Promise<ComercialReportResult> {
   const rows = await getProspectoRows(legacyDb, fechaInicial, fechaFinal);
+  if (db) {
+    const crm = await crmComercialRows(db, fechaInicial, fechaFinal);
+    const owners = await mapOwnersToLegacy(db, legacyDb, [...new Set(crm.map((r) => r.owner).filter((o): o is string => Boolean(o)))]);
+    for (const r of crm) {
+      const v = r.owner ? owners.get(r.owner) ?? BANDEJA : BANDEJA;
+      rows.push({ id_vendedor: v.id, vendedor: v.nombre, anio: r.anio, mes: r.mes, tareas: r.tareas, activo: r.activo, es_online: r.es_online });
+    }
+  }
 
   const globalMap = new Map<string, TareasCountRow>();
   const porVendedorMap = new Map<string, TareasByVendedorRow>();

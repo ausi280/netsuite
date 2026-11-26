@@ -43,6 +43,7 @@
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 500;
+  letter-spacing: 0.2px;
   color: var(--color-neutral-900);
   white-space: nowrap;
 }
@@ -59,7 +60,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--color-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -72,7 +73,7 @@
 }
 
 .contextLink:hover {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .contextCurrent {

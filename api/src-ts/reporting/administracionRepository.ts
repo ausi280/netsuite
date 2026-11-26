@@ -49,7 +49,7 @@ const COLOMBIA_BRANDS: Array<BrandConfig & { marca: string }> = [
 // custrecord_nso_cs_contracted_service / custrecord_nso_cs_service_status
 const CO_TIPO_SANGRE = '1';
 const CO_TIPO_TEJIDO = '2';
-const COLOMBIA_STATUS_LABELS: Record<string, string> = { '1': 'Activo', '2': 'Vencido', '3': 'Renovado', '5': 'Inactivo', '6': 'Cancelado' };
+const COLOMBIA_STATUS_LABELS: Record<string, string> = { '1': 'Activo', '2': 'Vencido', '3': 'Renovado', '5': 'Abandono', '6': 'Cancelado' };
 
 /** Mexico brands - the only NetSuite contracts with a cancellation date (custrecord_cryo_mx_fechacancelacion),
  * so the only NetSuite brands whose abandonos can be counted. Same three as the legacy CW_ChrunRate_Obtener. */
@@ -305,8 +305,15 @@ const NOTA_NO_PROCESA = 'No procesa sangre, tejido ni ADN.';
 /** Brands that don't process Sangre/Tejido/ADN - listed anyway, every figure "--". */
 const CHURN_NON_CORE_BRANDS: BrandConfig[] = [{ subsidiaria: FCELLS_SUBSIDIARIA, brand: 'FCells', country: 'México' }];
 
-// Colombia contract status (custrecord_nso_cc_status) values that are out of storage: 2 Vencido, 6 Cancelado.
-const CO_CONTRACT_OUT_OF_STORAGE = ['2', '6'];
+// Colombia contract status (custrecord_nso_cc_status, labels confirmed in NetSuite): 1 Activo, 2 Vencido,
+// 4 Renovado, 6 Inactivo. Vencido is out of storage (no date, so out before any period). Inactivo is
+// the abandono: dated by inactivo_desde, which our sync records since CO_INACTIVO_TRACKED_SINCE
+// (NetSuite keeps no such date); the ones already Inactivo before that carry 1900-01-01.
+const CO_STATUS_VENCIDO = '2';
+const CO_STATUS_INACTIVO = '6';
+const CO_INACTIVO_TRACKED_SINCE = '2026-11-25';
+const NOTA_CO_INACTIVO_PARCIAL =
+  'Abandono = contrato en "Inactivo". NetSuite no guarda cuándo cambió; se registra desde el 25/11/2026, así que los que pasaron a Inactivo antes no se cuentan como abandono.';
 // Brazil statuses that end a contract - both carry fecha_cancelacion.
 const BRAZIL_ENDED = ['CANCELADO', 'ENCERRADO'];
 
@@ -343,7 +350,7 @@ function churnRow(config: BrandConfig, inicio: number | null, abandonos: number 
  *   but abandonos (and everything derived from it) "--";
  * - Nuevos: started inside the period.
  * Brazil comes from brazil_contracts (sale date, cancellation date - fully countable). Colombia from
- * its own contract record (start date; no cancellation date, so abandonos "--"). Brands that don't
+ * its own contract record (start date; abandono = status Inactivo, dated by our own inactivo_desde). Brands that don't
  * process Sangre/Tejido/ADN (FCells) are listed with every figure "--".
  */
 export async function getChurnReport(db: Knex, from: string, to: string): Promise<ChurnRow[]> {
@@ -351,7 +358,7 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
   const [rows, brazilRows, colombiaRows]: [
     Array<{ sub: string; inicio: number; abandonos: number; nuevos: number }>,
     Array<{ marca: string; inicio: number; abandonos: number; nuevos: number }>,
-    Array<{ marca: string; inicio: number; nuevos: number }>,
+    Array<{ marca: string; inicio: number; abandonos: number; nuevos: number }>,
   ] = await Promise.all([
     db.raw(
       `WITH entry AS (
@@ -404,21 +411,23 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
        GROUP BY marca`,
       [from, ...BRAZIL_ENDED, from, ...BRAZIL_ENDED, from, to, from, to],
     ),
-    // Colombia: the contract's start date (else its added date); Vencido / Cancelado are out of
-    // storage, and with no date for either they count as out before `from`.
+    // Colombia: the contract's start date (else its added date). Vencido is out of storage with no
+    // date (out before `from`); Inactivo = abandono on inactivo_desde (undated = out before `from`).
     db.raw(
       `WITH K AS (
-         SELECT custrecord_nso_cc_marca_contrato_co AS marca, custrecord_nso_cc_status AS est,
+         SELECT custrecord_nso_cc_marca_contrato_co AS marca, custrecord_nso_cc_status AS est, inactivo_desde,
                 ISNULL(TRY_CONVERT(date, custrecord_nso_cc_date_start, 103), TRY_CONVERT(date, custrecord_nso_cc_date_added, 103)) AS inicio_fecha
          FROM netsuite_colombia_contracts
          WHERE ISNULL(isinactive, 'F') <> 'T'
        )
        SELECT marca,
-         SUM(CASE WHEN inicio_fecha < ? AND ISNULL(est, '') NOT IN (?, ?) THEN 1 ELSE 0 END) AS inicio,
+         SUM(CASE WHEN inicio_fecha < ? AND ISNULL(est, '') <> ?
+                   AND NOT (est = ? AND (inactivo_desde IS NULL OR inactivo_desde < ?)) THEN 1 ELSE 0 END) AS inicio,
+         SUM(CASE WHEN est = ? AND inactivo_desde BETWEEN ? AND ? THEN 1 ELSE 0 END) AS abandonos,
          SUM(CASE WHEN inicio_fecha BETWEEN ? AND ? THEN 1 ELSE 0 END) AS nuevos
        FROM K
        GROUP BY marca`,
-      [from, ...CO_CONTRACT_OUT_OF_STORAGE, from, to],
+      [from, CO_STATUS_VENCIDO, CO_STATUS_INACTIVO, from, CO_STATUS_INACTIVO, from, to, from, to],
     ),
   ]);
 
@@ -439,7 +448,9 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
   });
   const colombia = COLOMBIA_BRANDS.map(({ marca, ...config }) => {
     const row = colombiaRows.find((r) => r.marca === marca);
-    return churnRow(config, Number(row?.inicio ?? 0), null, Number(row?.nuevos ?? 0), NOTA_SIN_FECHA_CANCELACION);
+    // Periods starting before tracking began undercount abandonos - say so instead of hiding them.
+    const nota = from < CO_INACTIVO_TRACKED_SINCE ? NOTA_CO_INACTIVO_PARCIAL : null;
+    return churnRow(config, Number(row?.inicio ?? 0), Number(row?.abandonos ?? 0), Number(row?.nuevos ?? 0), nota);
   });
   const nonCore = CHURN_NON_CORE_BRANDS.map((config) => churnRow(config, null, null, null, NOTA_NO_PROCESA));
 

@@ -26,8 +26,8 @@
 .searchInput {
   width: 100%;
   padding: 10px 14px 10px 36px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
   font-size: 14px;
   color: var(--color-neutral-900);
@@ -47,8 +47,8 @@
 
 .subsidiarySelect {
   padding: 10px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
   font-size: 14px;
   color: var(--color-neutral-900);
@@ -66,11 +66,12 @@
   align-items: center;
   gap: 6px;
   padding: 10px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
   color: var(--color-neutral-900);
   font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent);

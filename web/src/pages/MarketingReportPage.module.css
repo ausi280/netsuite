@@ -8,11 +8,14 @@
 }
 
 .title {
-  font-size: 24px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
 }
 
 .subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-secondary);
   margin-top: 4px;
 }
@@ -29,16 +32,19 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-label);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   color: var(--color-secondary);
 }
 
 .dateInput {
-  padding: 9px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-neutral-900);
 }
 
@@ -50,19 +56,19 @@
 .panels {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .panelTitle {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
-  margin-bottom: 4px;
+  margin: 0 0 4px;
 }
 
 .panelSubtitle {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
   margin-bottom: 16px;
 }
@@ -78,34 +84,35 @@
 .summaryStat {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .summaryValue {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
-  color: var(--color-neutral-900);
+  color: var(--color-primary);
+  line-height: 1;
 }
 
 .summaryLabel {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--color-secondary);
 }
 
 .splitGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 20px;
+  gap: 16px;
 }
 
 .splitTitle {
   font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-label);
+  font-weight: 500;
   color: var(--color-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
   margin-bottom: 8px;
 }
 

@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import knex from '../db/connection';
 import { getLegacyDb } from '../db/legacyDbConnection';
 import { getProspectosForExport, getProspectosPaged } from './prospectosRepository';
 import type { ProspectoRow } from './prospectosRepository';
@@ -11,6 +12,7 @@ const DATE_ONLY_COLUMNS = new Set<keyof ProspectoRow>(['fecha_captura', 'fecha_p
  * "2024-12-31T00:00:00.000Z") - these columns are all really date-only (CAST(... as date) on the
  * SQL Server side, or a date-typed Contrato column), so trim to just the date part for the CSV. */
 function formatProspectoValue(key: keyof ProspectoRow, value: unknown): string {
+  if (key === 'origen') return value === 'nuevo' ? 'CRM nuevo' : 'CRM anterior';
   if (DATE_ONLY_COLUMNS.has(key) && value instanceof Date) {
     return value.toISOString().slice(0, 10);
   }
@@ -49,11 +51,13 @@ export async function listProspectosRoute(req: Request, res: Response): Promise<
     return;
   }
 
-  const result = await getProspectosPaged(getLegacyDb(), range.dateFrom, range.dateTo, req.query.page, req.query.pageSize);
+  const result = await getProspectosPaged(knex, getLegacyDb(), range.dateFrom, range.dateTo, req.query.page, req.query.pageSize);
   res.status(200).json({ success: true, ...result });
 }
 
 const EXPORT_COLUMNS: Array<{ key: keyof ProspectoRow; header: string }> = [
+  { key: 'origen', header: 'CRM' },
+  { key: 'folio', header: 'Folio (CRM nuevo)' },
   { key: 'id_prospecto', header: 'ID Prospecto' },
   { key: 'fecha_captura', header: 'Fecha Captura' },
   { key: 'mes', header: 'Mes' },
@@ -94,7 +98,7 @@ export async function exportProspectosRoute(req: Request, res: Response): Promis
     return;
   }
 
-  const rows = await getProspectosForExport(getLegacyDb(), range.dateFrom, range.dateTo);
+  const rows = await getProspectosForExport(knex, getLegacyDb(), range.dateFrom, range.dateTo);
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="prospectos-${range.dateFrom}-a-${range.dateTo}.csv"`);

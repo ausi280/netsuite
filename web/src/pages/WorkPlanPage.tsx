@@ -3,18 +3,30 @@ import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/common/LoadingState';
 import { ErrorState } from '../components/common/ErrorState';
-import { EmptyState } from '../components/common/EmptyState';
+import { CatalogInput, type CatalogPick } from '../components/workplan/CatalogInput';
+import { VisitRegisterModal } from '../components/workplan/VisitRegisterModal';
+import { WorkPlanProgressCard } from '../components/workplan/WorkPlanProgressCard';
+import { WorkPlanRecords } from '../components/workplan/WorkPlanRecords';
+import { WorkPlanTeamView } from '../components/workplan/WorkPlanTeamView';
 import {
   WORK_PLAN_ACTIVITY_TYPES,
   WORK_PLAN_VISIT_TYPE,
   type WorkPlan,
   type WorkPlanActivity,
   type WorkPlanActivityInput,
-  type WorkPlanCatalogOption,
+  type WorkPlanActivityState,
 } from '../api/types';
-import { fetchWorkPlanPdf, searchWorkPlanCatalog, type WorkPlanTarget } from '../api/reportsApi';
+import { fetchWorkPlanExport, fetchWorkPlanPdf, type WorkPlanTarget } from '../api/reportsApi';
 import { useApiToken } from '../auth/useApiToken';
-import { useCloneWorkPlan, useDeleteWorkPlanActivity, useSaveWorkPlanActivity, useSaveWorkPlanHeader, useWorkPlan } from '../hooks/useWorkPlan';
+import {
+  useCloneWorkPlan,
+  useDeleteWorkPlanActivity,
+  useSaveWorkPlanActivity,
+  useSaveWorkPlanHeader,
+  useSetWorkPlanActivityState,
+  useSetWorkPlanApproval,
+  useWorkPlan,
+} from '../hooks/useWorkPlan';
 import { downloadBlob } from '../utils/downloadBlob';
 import pageStyles from './CommissionsPage.module.css';
 import styles from './WorkPlanPage.module.css';
@@ -39,6 +51,7 @@ const TYPE_COLORS: Record<string, string> = {
   'Plática doulas': '#db2777',
   'Capacitación enfermería': '#059669',
 };
+const REAPPROVAL_NOTE = ' Al cambiarlo, tu gerente tendrá que aprobar los cambios de nuevo.';
 const ESPECIALIDADES = ['Ginecología', 'Materno fetal', 'Pediatría'];
 const MOTIVOS = ['Presentación', 'Seguimiento'];
 const REQUERIMIENTOS = [
@@ -82,9 +95,21 @@ function sortActivities(list: WorkPlanActivity[]): WorkPlanActivity[] {
   return [...list].sort((a, b) => `${a.fecha}${a.hora ?? '99'}`.localeCompare(`${b.fecha}${b.hora ?? '99'}`) || a.id - b.id);
 }
 
-interface CatalogPick {
-  netsuite_id: string | null;
-  nombre: string;
+/** A planned activity whose day already passed without being done. */
+function isOverdue(a: WorkPlanActivity, today: string): boolean {
+  return a.estado === 'planeada' && a.fecha < today;
+}
+
+function stateLabel(a: WorkPlanActivity, today: string): string {
+  if (a.estado === 'realizada') return a.fuera_plan ? '✓ Realizada · fuera de plan' : '✓ Realizada';
+  if (a.estado === 'cancelada') return 'Cancelada';
+  return isOverdue(a, today) ? (a.tipo === WORK_PLAN_VISIT_TYPE ? 'No registrada' : 'Pendiente (pasó el día)') : 'Planeada';
+}
+
+function stateClass(a: WorkPlanActivity, today: string): string {
+  if (a.estado === 'realizada') return styles.stateDone;
+  if (a.estado === 'cancelada') return styles.stateCancelled;
+  return isOverdue(a, today) ? styles.stateOverdue : '';
 }
 
 interface FormState {
@@ -160,129 +185,6 @@ function formToInput(form: FormState): WorkPlanActivityInput {
   };
 }
 
-/**
- * Text box with NetSuite suggestions (médicos / hospitales, scoped to the vendedor's subsidiarias).
- * Picking one keeps its NetSuite id; typing freely is allowed too - a vendedor may visit someone
- * who isn't in NetSuite yet - and then only the name is saved.
- */
-function CatalogInput({
-  catalog,
-  value,
-  onChange,
-  vendedor,
-  placeholder,
-  extraOptions,
-}: {
-  catalog: 'medicos' | 'hospitales';
-  value: CatalogPick;
-  onChange: (value: CatalogPick) => void;
-  vendedor?: string;
-  placeholder: string;
-  /** Names already used in this plan, offered first so a repeat visit is one click. */
-  extraOptions: CatalogPick[];
-}) {
-  const { getAccessToken } = useApiToken();
-  const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<WorkPlanCatalogOption[]>([]);
-  const [active, setActive] = useState(-1);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const query = value.nombre.trim();
-
-  useEffect(() => {
-    if (!open || value.netsuite_id || query.length < 2) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const data = await searchWorkPlanCatalog(await getAccessToken(), catalog, query, vendedor);
-        if (!cancelled) setResults(data);
-      } catch {
-        if (!cancelled) setResults([]);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [open, query, value.netsuite_id, catalog, vendedor, getAccessToken]);
-
-  useEffect(() => {
-    function onDocClick(event: MouseEvent) {
-      if (boxRef.current && !boxRef.current.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, []);
-
-  const lower = query.toLowerCase();
-  const used = value.netsuite_id
-    ? []
-    : extraOptions.filter((o) => o.nombre.toLowerCase().includes(lower) && o.nombre.toLowerCase() !== lower).slice(0, 5);
-  const usedNames = new Set(used.map((o) => o.nombre.toLowerCase()));
-  const netsuite = query.length >= 2 && !value.netsuite_id ? results.filter((r) => !usedNames.has(r.nombre.toLowerCase())) : [];
-  const options: Array<CatalogPick & { source: string }> = [
-    ...used.map((o) => ({ ...o, source: 'Ya en tu plan' })),
-    ...netsuite.map((o) => ({ ...o, source: 'NetSuite' })),
-  ];
-
-  function pick(option: CatalogPick) {
-    onChange({ netsuite_id: option.netsuite_id, nombre: option.nombre });
-    setOpen(false);
-    setActive(-1);
-  }
-
-  return (
-    <div className={styles.combo} ref={boxRef}>
-      <input
-        className={styles.input}
-        value={value.nombre}
-        placeholder={placeholder}
-        onFocus={() => setOpen(true)}
-        onChange={(event) => {
-          onChange({ netsuite_id: null, nombre: event.target.value });
-          setOpen(true);
-          setActive(-1);
-        }}
-        onKeyDown={(event) => {
-          if (!open || options.length === 0) return;
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setActive((i) => Math.min(i + 1, options.length - 1));
-          } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setActive((i) => Math.max(i - 1, 0));
-          } else if (event.key === 'Enter' && active >= 0) {
-            event.preventDefault();
-            pick(options[active]);
-          } else if (event.key === 'Escape') {
-            setOpen(false);
-          }
-        }}
-        role="combobox"
-        aria-expanded={open && options.length > 0}
-        aria-autocomplete="list"
-      />
-      {value.netsuite_id ? <span className={styles.comboTag}>✓ De NetSuite</span> : null}
-      {open && options.length > 0 ? (
-        <ul className={styles.suggestions} role="listbox">
-          {options.map((option, index) => (
-            <li key={`${option.source}-${option.netsuite_id ?? option.nombre}`}>
-              <button
-                type="button"
-                className={`${styles.suggestion} ${index === active ? styles.suggestionActive : ''}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(option)}
-              >
-                {option.nombre}
-                <span className={styles.suggestionMeta}> · {option.source}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 /** Gerente-only editor for the plan's puesto and free-text objetivos (one per line). */
 function HeaderEditor({ plan, target, onDone }: { plan: WorkPlan; target: WorkPlanTarget; onDone: () => void }) {
   const [puesto, setPuesto] = useState(plan.puesto ?? '');
@@ -343,7 +245,15 @@ export function WorkPlanPage() {
   const { data: result, isLoading, isError, error, refetch } = useWorkPlan(month, year, vendedorParam);
   const plan = result?.data ?? null;
   const isGerente = result?.isGerente ?? false;
+  const canManage = result?.canManage ?? false;
+  const canRegisterVisits = result?.canRegisterVisits ?? false;
+  const today = result?.today ?? `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const target: WorkPlanTarget = { month, year, vendedor: isGerente ? vendedorParam : undefined };
+  /** Registering a visit: the planned activity it completes, or null for one not in the plan. */
+  const [visitFor, setVisitFor] = useState<{ activity: WorkPlanActivity | null } | null>(null);
+  const setState = useSetWorkPlanActivityState();
+  const approval = useSetWorkPlanApproval();
+  const [excelBusy, setExcelBusy] = useState(false);
 
   const [form, setForm] = useState<FormState>(() => emptyForm(`${monthPrefix}-01`));
   const [formMessage, setFormMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -422,12 +332,19 @@ export function WorkPlanPage() {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  // A vendedor changing an approved plan withdraws the approval - say so before it happens.
+  const needsReapprovalWarning = Boolean(plan?.aprobacion) && !canManage;
+  function confirmReapproval(): boolean {
+    return !needsReapprovalWarning || window.confirm(`El plan ya está aprobado.${REAPPROVAL_NOTE} ¿Continuar?`);
+  }
+
   function submitForm() {
     const isVisit = form.tipo === WORK_PLAN_VISIT_TYPE;
     if (!form.fecha.startsWith(monthPrefix)) return setFormMessage({ ok: false, text: `La fecha debe ser de ${MONTH_NAMES[month - 1]} ${year}.` });
     if (isVisit && !form.medico.nombre.trim() && !form.hospital.nombre.trim()) return setFormMessage({ ok: false, text: 'Escribe el médico o el hospital.' });
     if (!isVisit && !form.evento_nombre.trim()) return setFormMessage({ ok: false, text: 'Escribe el nombre del evento o actividad.' });
 
+    if (!confirmReapproval()) return;
     const editing = Boolean(form.id);
     saveActivity.mutate(
       { target, id: form.id, input: formToInput(form) },
@@ -442,7 +359,7 @@ export function WorkPlanPage() {
   }
 
   function handleDelete(activity: WorkPlanActivity) {
-    if (!window.confirm('¿Eliminar esta actividad del plan?')) return;
+    if (!window.confirm(`¿Eliminar esta actividad del plan?${needsReapprovalWarning ? REAPPROVAL_NOTE : ''}`)) return;
     removeActivity.mutate(activity.id, {
       onSuccess: () => {
         if (form.id === activity.id) setForm(emptyForm(activity.fecha));
@@ -451,10 +368,39 @@ export function WorkPlanPage() {
     });
   }
 
+  function changeState(activity: WorkPlanActivity, estado: WorkPlanActivityState) {
+    if (estado === 'cancelada' && !window.confirm(`¿Cancelar esta actividad? Queda en el plan como cancelada.${needsReapprovalWarning ? REAPPROVAL_NOTE : ''}`)) return;
+    if (estado === 'planeada' && !confirmReapproval()) return;
+    setState.mutate({ id: activity.id, estado }, { onError: (err) => window.alert(err instanceof Error ? err.message : 'No se pudo actualizar.') });
+  }
+
+  function openVisit(activity: WorkPlanActivity | null) {
+    setModal(null);
+    setVisitFor({ activity });
+  }
+
+  function toggleApproval(aprobado: boolean) {
+    if (!aprobado && !window.confirm('¿Retirar la aprobación de este plan?')) return;
+    approval.mutate({ target, aprobado }, { onError: (err) => window.alert(err instanceof Error ? err.message : 'No se pudo actualizar.') });
+  }
+
+  async function handleExcel() {
+    setExcelBusy(true);
+    try {
+      const blob = await fetchWorkPlanExport(await getAccessToken(), target);
+      downloadBlob(blob, `Plan de trabajo ${plan?.vendedor_nombre ?? ''} - ${MONTH_NAMES[month - 1]} ${year}.csv`.normalize('NFD').replace(/[̀-ͯ]/g, ''));
+    } catch (err) {
+      setPdfState({ busy: false, error: err instanceof Error ? err.message : 'No se pudo generar el Excel.' });
+    } finally {
+      setExcelBusy(false);
+    }
+  }
+
   function handleClone() {
+    const REAPPROVAL = needsReapprovalWarning ? ' El plan ya está aprobado: al copiar, tu gerente tendrá que aprobar los cambios de nuevo.' : '';
     const fromLabel = `${MONTH_NAMES[cloneFrom.month - 1]} ${cloneFrom.year}`;
     const warning = activities.length > 0 ? ` Se agregarán a las ${activities.length} actividades que ya tienes.` : '';
-    if (!window.confirm(`¿Copiar las actividades de ${fromLabel} a ${MONTH_NAMES[month - 1]} ${year}? Cada una cae en el mismo día de la semana (ej. 2º martes → 2º martes).${warning}`)) return;
+    if (!window.confirm(`¿Copiar las actividades de ${fromLabel} a ${MONTH_NAMES[month - 1]} ${year}? Cada una cae en el mismo día de la semana (ej. 2º martes → 2º martes).${warning}${REAPPROVAL}`)) return;
     clone.mutate(
       { target, from: cloneFrom },
       {
@@ -481,7 +427,7 @@ export function WorkPlanPage() {
 
   const daysInMonth = new Date(year, month, 0).getDate();
   const offset = (new Date(year, month - 1, 1).getDay() + 6) % 7;
-  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const todayStr = today;
   const isVisitForm = form.tipo === WORK_PLAN_VISIT_TYPE;
   const filtered = activities.filter(
     (a) =>
@@ -502,15 +448,64 @@ export function WorkPlanPage() {
         <div>
           <h1 className={pageStyles.title}>{plan ? `Plan de trabajo ${plan.vendedor_nombre}${plan.puesto ? ` - ${plan.puesto}` : ''}` : 'Plan de trabajo'}</h1>
           <p className={pageStyles.subtitle}>
-            {isGerente
-              ? 'Elige un vendedor para ver o capturar su plan del mes y definir sus objetivos.'
-              : 'Captura tus visitas y actividades del mes. Todo se guarda al momento; cuando esté listo, descarga el PDF y envíalo a tu gerente.'}
+            {isGerente && !plan
+              ? 'Plan del equipo: metas, avance y aprobación. Elige un vendedor para abrir su plan.'
+              : canManage
+                ? 'Revisa y edita el plan, asigna sus metas y apruébalo.'
+                : 'Planea tus visitas y actividades del mes y registra cada visita con la firma del médico. Todo se guarda al momento.'}
           </p>
+          {plan ? (
+            <p className={pageStyles.subtitle}>
+              {plan.aprobacion ? (
+                <span className={`${styles.approval} ${styles.approvalOk}`}>
+                  ✓ Aprobado por {plan.aprobacion.nombre ?? plan.aprobacion.por ?? 'la gerencia'} · {plan.aprobacion.at.slice(0, 10)}
+                </span>
+              ) : plan.cambios_desde_aprobacion > 0 ? (
+                <span className={styles.approval}>
+                  Cambios pendientes de aprobación ({plan.cambios_desde_aprobacion})
+                </span>
+              ) : (
+                <span className={styles.approval}>Pendiente de aprobación</span>
+              )}
+              {canManage ? (
+                <button
+                  type="button"
+                  className={plan.aprobacion ? styles.secondaryButton : styles.primaryButton}
+                  style={{ marginLeft: 8 }}
+                  onClick={() => toggleApproval(!plan.aprobacion)}
+                  disabled={approval.isPending || (!plan.aprobacion && activities.length === 0)}
+                >
+                  {plan.aprobacion ? 'Retirar aprobación' : plan.cambios_desde_aprobacion > 0 ? 'Aprobar cambios' : 'Aprobar plan'}
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {plan && !plan.aprobacion && plan.cambios_pendientes.length > 0 ? (
+            <div className={styles.changes}>
+              <b>{canManage ? 'Cambios del vendedor desde la última aprobación:' : 'Tus cambios esperan la aprobación de tu gerente:'}</b>
+              <ul>
+                {plan.cambios_pendientes.map((c) => (
+                  <li key={c.id}>
+                    {c.action}
+                    {c.detail ? ` · ${c.detail}` : ''} <span className={styles.cellMuted}>({c.created_at.slice(5, 16)})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
         {plan ? (
           <div className={pageStyles.actions}>
+            {canRegisterVisits ? (
+              <button type="button" className={`${pageStyles.actionButton} ${styles.visitButton}`} onClick={() => openVisit(null)}>
+                🩺 Registrar visita
+              </button>
+            ) : null}
             <button type="button" className={pageStyles.actionButton} onClick={() => setCloneOpen((o) => !o)}>
               Copiar de otro mes
+            </button>
+            <button type="button" className={pageStyles.actionButton} onClick={handleExcel} disabled={excelBusy}>
+              {excelBusy ? 'Generando...' : '⬇ Excel'}
             </button>
             <button type="button" className={pageStyles.actionButton} onClick={handlePdf} disabled={pdfState.busy}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -542,7 +537,7 @@ export function WorkPlanPage() {
         </select>
         {isGerente ? (
           <select className={pageStyles.select} value={vendedorParam} onChange={(e) => setParam('vendedor', e.target.value)} aria-label="Vendedor">
-            <option value="">Elige un vendedor...</option>
+            <option value="">Todo el equipo</option>
             {(result?.vendedores ?? []).map((v) => (
               <option key={v.netsuite_id} value={v.netsuite_id}>
                 {v.nombre}
@@ -589,14 +584,16 @@ export function WorkPlanPage() {
 
       {isLoading ? <LoadingState label="Cargando plan de trabajo..." /> : null}
       {isError ? <ErrorState message={error instanceof Error ? error.message : 'No se pudo cargar el plan.'} onRetry={() => refetch()} /> : null}
-      {!isLoading && !isError && !plan && isGerente ? <EmptyState message="Elige un vendedor para ver su plan de trabajo." /> : null}
+      {!isLoading && !isError && !plan && isGerente ? <WorkPlanTeamView month={month} year={year} onPick={(id) => setParam('vendedor', id)} /> : null}
 
       {plan ? (
         <>
+          <WorkPlanProgressCard plan={plan} today={today} canManage={canManage} target={target} />
+
           <section className={styles.card}>
             <div className={styles.cardHead}>
               <h2 className={styles.cardTitle}>Objetivos del mes</h2>
-              {isGerente && !editingHeader ? (
+              {canManage && !editingHeader ? (
                 <button type="button" className={styles.secondaryButton} onClick={() => setEditingHeader(true)}>
                   Editar puesto y objetivos
                 </button>
@@ -814,9 +811,10 @@ export function WorkPlanPage() {
                         {list.length > 0 ? <span className={styles.dayCount}>{list.length}</span> : null}
                       </span>
                       {list.slice(0, 3).map((a) => (
-                        <span className={styles.event} key={a.id}>
+                        <span className={`${styles.event} ${stateClass(a, today)}`} key={a.id} title={stateLabel(a, today)}>
                           <i className={styles.dot} style={{ background: TYPE_COLORS[a.tipo] }} />
                           <span className={styles.eventText}>
+                            {a.estado === 'realizada' ? '✓ ' : ''}
                             {a.hora ? `${h12(a.hora).replace(':00', '')} ` : ''}
                             {activityTitle(a)}
                           </span>
@@ -847,6 +845,7 @@ export function WorkPlanPage() {
                         <th>Tipo</th>
                         <th>Detalle</th>
                         <th>Req.</th>
+                        <th>Estado</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -867,6 +866,9 @@ export function WorkPlanPage() {
                               {activitySubtitle(a) ? <span className={styles.cellMuted}> · {activitySubtitle(a)}</span> : null}
                             </td>
                             <td className={styles.cellMuted}>{a.requerimientos.length > 0 ? a.requerimientos.join(', ') : '—'}</td>
+                            <td>
+                              <span className={`${styles.stateTag} ${stateClass(a, today)}`}>{stateLabel(a, today)}</span>
+                            </td>
                           </tr>
                         );
                       })}
@@ -879,8 +881,12 @@ export function WorkPlanPage() {
               </>
             )}
           </section>
+
+          <WorkPlanRecords plan={plan} />
         </>
       ) : null}
+
+      {visitFor && plan ? <VisitRegisterModal plan={plan} activity={visitFor.activity} today={today} onClose={() => setVisitFor(null)} /> : null}
 
       {modal ? (
         <div className={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && setModal(null)}>
@@ -901,7 +907,11 @@ export function WorkPlanPage() {
                     <span className={styles.itemTime}>{h12(a.hora) || '—'}</span>
                     <span className={styles.itemText}>
                       <strong>{a.tipo}</strong> · {activityTitle(a)}
-                      <span className={styles.itemSub}>{activitySubtitle(a)}</span>
+                      <span className={styles.itemSub}>
+                        {activitySubtitle(a)}
+                        {activitySubtitle(a) ? ' · ' : ''}
+                        <span className={`${styles.stateTag} ${stateClass(a, today)}`}>{stateLabel(a, today)}</span>
+                      </span>
                     </span>
                     <span aria-hidden="true">›</span>
                   </button>
@@ -924,13 +934,39 @@ export function WorkPlanPage() {
                   </button>
                 </div>
                 <dl className={styles.detail}>
-                  {detailRows(detailActivity).map(([k, v]) => (
+                  {[...detailRows(detailActivity), ['Estado', stateLabel(detailActivity, today)] as [string, string]].map(([k, v]) => (
                     <div key={k} style={{ display: 'contents' }}>
                       <dt>{k}</dt>
                       <dd>{v}</dd>
                     </div>
                   ))}
                 </dl>
+                {detailActivity.estado === 'planeada' ? (
+                  <div className={styles.modalButtons}>
+                    {detailActivity.tipo === WORK_PLAN_VISIT_TYPE ? (
+                      canRegisterVisits ? (
+                        <button type="button" className={`${styles.primaryButton} ${styles.visitButton}`} onClick={() => openVisit(detailActivity)}>
+                          🩺 Registrar visita
+                        </button>
+                      ) : (
+                        <span className={styles.hint}>La visita se marca realizada cuando el vendedor la registra (firma y ubicación).</span>
+                      )
+                    ) : (
+                      <button type="button" className={styles.primaryButton} onClick={() => changeState(detailActivity, 'realizada')} disabled={setState.isPending}>
+                        ✓ Marcar realizada
+                      </button>
+                    )}
+                    <button type="button" className={styles.secondaryButton} onClick={() => changeState(detailActivity, 'cancelada')} disabled={setState.isPending}>
+                      Cancelar actividad
+                    </button>
+                  </div>
+                ) : !detailActivity.visita_id ? (
+                  <div className={styles.modalButtons}>
+                    <button type="button" className={styles.secondaryButton} onClick={() => changeState(detailActivity, 'planeada')} disabled={setState.isPending}>
+                      ↺ Volver a planeada
+                    </button>
+                  </div>
+                ) : null}
                 <div className={styles.modalButtons}>
                   <button type="button" className={styles.primaryButton} onClick={() => startEdit(detailActivity, false)}>
                     Editar
@@ -938,7 +974,13 @@ export function WorkPlanPage() {
                   <button type="button" className={styles.secondaryButton} onClick={() => startEdit(detailActivity, true)}>
                     Duplicar
                   </button>
-                  <button type="button" className={styles.dangerButton} onClick={() => handleDelete(detailActivity)} disabled={removeActivity.isPending}>
+                  <button
+                    type="button"
+                    className={styles.dangerButton}
+                    onClick={() => handleDelete(detailActivity)}
+                    disabled={removeActivity.isPending || Boolean(detailActivity.visita_id)}
+                    title={detailActivity.visita_id ? 'Una visita registrada con firma no se elimina' : undefined}
+                  >
                     Eliminar
                   </button>
                 </div>

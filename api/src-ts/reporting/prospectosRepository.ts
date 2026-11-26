@@ -36,6 +36,12 @@ export interface ProspectoRow {
   fecha_venta: string | null;
   folio_contrato: string | null;
   mes_cancelacion: number | null;
+  /** Which CRM it comes from while both run side by side (see getProspectosPaged). */
+  origen: 'anterior' | 'nuevo';
+  /** New CRM folio (L-2026-000123) - null for legacy prospects. */
+  folio: string | null;
+  /** Unique across both CRMs (their ids overlap). */
+  row_key: string;
 }
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -116,9 +122,137 @@ export interface ProspectosPage {
   pageSize: number;
   total: number;
   totalPages: number;
+  /** How many of total come from the new CRM. */
+  totalNuevo: number;
+}
+
+
+// ---------------------------------------------------------------- both CRMs
+//
+// While the new CRM and the legacy one run side by side, this report lists both: legacy prospects
+// (origen 'anterior') and new-CRM leads (origen 'nuevo', crm_leads), newest first by capture time.
+// Paging works on the merged list: the (id, capture time) keys of the whole range are read from
+// both, merged, and only the page's rows are then loaded in full.
+
+const STAGE_NAMES: Record<string, string> = {
+  lead: 'Por calificar',
+  contacto: 'Contacto',
+  accion: 'Accion',
+  persuasion: 'Persuasion',
+  cierre: 'En Cierre',
+  venta: 'Venta',
+  no_calificado: 'No calificado',
+  baja: 'Baja',
+};
+const OPEN_STAGES = ['lead', 'contacto', 'accion', 'persuasion', 'cierre'];
+
+interface MergeKey {
+  origen: 'anterior' | 'nuevo';
+  id: number;
+  ts: number;
+}
+
+const tsOf = (v: Date | string | null) => (v instanceof Date ? v.getTime() : v ? Date.parse(String(v).replace(' ', 'T')) : 0);
+
+async function legacyKeys(legacyDb: Knex, from: string, to: string): Promise<MergeKey[]> {
+  const rows = (await baseProspectosQuery(legacyDb, from, to).select('p.ID_Prospecto as id', 'p.FechaCaptura as ts')) as Array<{ id: number; ts: Date | string }>;
+  return rows.map((r) => ({ origen: 'anterior', id: r.id, ts: tsOf(r.ts) }));
+}
+
+function crmRange(db: Knex, from: string, to: string): Knex.QueryBuilder {
+  return db('crm_leads as L').where('L.fecha_alta', '>=', from).andWhere('L.fecha_alta', '<=', to);
+}
+
+async function crmKeys(db: Knex, from: string, to: string): Promise<MergeKey[]> {
+  const rows = (await crmRange(db, from, to).select('L.id', db.raw('CONVERT(varchar(19), L.created_at, 120) as ts'))) as Array<{ id: number; ts: string }>;
+  return rows.map((r) => ({ origen: 'nuevo', id: r.id, ts: tsOf(r.ts) }));
+}
+
+/** New-CRM leads in the legacy report's row shape. Tareas stay 0 until the new CRM has tasks. */
+async function crmRows(db: Knex, scope: { from: string; to: string } | { ids: number[] }): Promise<ProspectoRow[]> {
+  const qb = 'ids' in scope ? db('crm_leads as L').whereIn('L.id', scope.ids.length ? scope.ids : [-1]) : crmRange(db, scope.from, scope.to);
+  const rows = (await qb
+    .leftJoin('netsuite_employees as E', 'E.netsuite_id', 'L.owner_vendedor_id')
+    .leftJoin('crm_catalog as TC', 'TC.id', 'L.tipo_canal_id')
+    .leftJoin('crm_catalog as C', 'C.id', 'L.canal_id')
+    .leftJoin('crm_catalog as M', 'M.id', 'L.motivo_id')
+    .select('L.id', 'L.folio', 'L.etapa', 'L.t1_nombre', 'L.t2_nombre', 'L.t1_ciudad', 'TC.nombre as tipo_canal', 'C.nombre as canal', 'M.nombre as motivo', 'E.entityid', 'L.contrato')
+    .select(db.raw('CONVERT(varchar(10), L.fecha_alta, 23) as fecha_alta'))
+    .select(db.raw('CONVERT(varchar(10), L.fpp, 23) as fpp'))
+    .select(db.raw('CONVERT(varchar(10), L.fecha_venta, 23) as fecha_venta'))
+    .select(db.raw('MONTH(L.cancelado_at) as mes_cancelacion'))
+    .select(db.raw('CONVERT(varchar(19), L.created_at, 120) as created_at'))
+    .orderBy('L.created_at', 'desc')) as Array<{
+    id: number;
+    folio: string;
+    etapa: string;
+    t1_nombre: string;
+    t2_nombre: string | null;
+    t1_ciudad: string | null;
+    tipo_canal: string | null;
+    canal: string | null;
+    motivo: string | null;
+    entityid: string | null;
+    contrato: string | null;
+    fecha_alta: string;
+    fpp: string | null;
+    fecha_venta: string | null;
+    mes_cancelacion: number | null;
+    created_at: string;
+  }>;
+  const phones = rows.length
+    ? ((await db('crm_lead_phones')
+        .whereIn('lead_id', rows.map((r) => r.id))
+        .orderBy('titular')
+        .orderBy('principal', 'desc')
+        .select('lead_id', 'titular', 'tipo', 'telefono')) as Array<{ lead_id: number; titular: string; tipo: string; telefono: string }>)
+    : [];
+  return rows.map((r) => ({
+    madre_completo: r.t1_nombre,
+    padre_completo: r.t2_nombre,
+    fecha_probable: r.fpp,
+    telefonos:
+      phones
+        .filter((p) => p.lead_id === r.id)
+        .map((p) => `${p.titular === 't2' ? 'T2 ' : ''}${p.tipo} ${p.telefono}`)
+        .join(' ') || null,
+    ciudad: r.t1_ciudad,
+    tipo_canal: r.tipo_canal,
+    canal: r.canal,
+    estatus: null,
+    id_prospecto: r.id,
+    fecha_captura: r.fecha_alta,
+    mes: Number(r.fecha_alta.slice(5, 7)),
+    etapa: STAGE_NAMES[r.etapa] ?? r.etapa,
+    motivo: r.motivo,
+    activo: OPEN_STAGES.includes(r.etapa),
+    vendedor: r.entityid ? personNameOf(r.entityid) : 'Bandeja Callcenter',
+    id_empresa: null,
+    tareas: 0,
+    contrato: r.contrato ? ':D' : ':(',
+    fecha_cierre_tarea: null,
+    nota_tarea: null,
+    fecha_venta: r.fecha_venta,
+    folio_contrato: r.contrato,
+    mes_cancelacion: r.mes_cancelacion,
+    origen: 'nuevo' as const,
+    folio: r.folio,
+    row_key: `nuevo-${r.id}`,
+  }));
+}
+
+/** "APELLIDOS, NOMBRE" -> "NOMBRE APELLIDOS", upper case like the legacy CRM's vendedor names. */
+function personNameOf(entityid: string): string {
+  const [apellidos, nombre] = entityid.split(',').map((s) => s.trim());
+  return (nombre ? `${nombre} ${apellidos}` : apellidos).toUpperCase();
+}
+
+function tagLegacy(rows: ProspectoRow[]): ProspectoRow[] {
+  return rows.map((r) => ({ ...r, origen: 'anterior' as const, folio: null, row_key: `anterior-${r.id_prospecto}` }));
 }
 
 export async function getProspectosPaged(
+  db: Knex,
   legacyDb: Knex,
   fechaInicial: string,
   fechaFinal: string,
@@ -128,23 +262,34 @@ export async function getProspectosPaged(
   const page = clampPage(pageParam);
   const pageSize = clampPageSize(pageSizeParam);
 
-  const [rows, countRow] = await Promise.all([
-    selectProspectoColumns(baseProspectosQuery(legacyDb, fechaInicial, fechaFinal), legacyDb)
-      .orderBy('p.FechaCaptura', 'desc')
-      .offset((page - 1) * pageSize)
-      .limit(pageSize) as Promise<ProspectoRow[]>,
-    baseProspectosQuery(legacyDb, fechaInicial, fechaFinal).count('* as count').first() as Promise<{ count: number } | undefined>,
-  ]);
+  const [legacy, nuevo] = await Promise.all([legacyKeys(legacyDb, fechaInicial, fechaFinal), crmKeys(db, fechaInicial, fechaFinal)]);
+  // Newest first; on the same instant the new CRM's lead goes first.
+  const merged = [...legacy, ...nuevo].sort((a, b) => b.ts - a.ts || (a.origen === b.origen ? b.id - a.id : a.origen === 'nuevo' ? -1 : 1));
+  const window = merged.slice((page - 1) * pageSize, page * pageSize);
 
-  const total = Number(countRow?.count ?? 0);
-  return { data: rows, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
+  const legacyIds = window.filter((k) => k.origen === 'anterior').map((k) => k.id);
+  const crmIds = window.filter((k) => k.origen === 'nuevo').map((k) => k.id);
+  const [legacyRows, nuevoRows] = await Promise.all([
+    legacyIds.length
+      ? (selectProspectoColumns(baseProspectosQuery(legacyDb, fechaInicial, fechaFinal).whereIn('p.ID_Prospecto', legacyIds), legacyDb) as Promise<ProspectoRow[]>)
+      : Promise.resolve([] as ProspectoRow[]),
+    crmRows(db, { ids: crmIds }),
+  ]);
+  const byKey = new Map<string, ProspectoRow>();
+  tagLegacy(legacyRows).forEach((r) => byKey.set(r.row_key, r));
+  nuevoRows.forEach((r) => byKey.set(r.row_key, r));
+  const data = window.map((k) => byKey.get(`${k.origen}-${k.id}`)).filter((r): r is ProspectoRow => Boolean(r));
+
+  const total = merged.length;
+  return { data, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), totalNuevo: nuevo.length };
 }
 
-/** Unpaginated - the whole filtered range, for CSV export (mirrors buildExportQuery's convention
- * in reportingRepository.ts for every other entity). */
-export function getProspectosForExport(legacyDb: Knex, fechaInicial: string, fechaFinal: string): Promise<ProspectoRow[]> {
-  return selectProspectoColumns(baseProspectosQuery(legacyDb, fechaInicial, fechaFinal), legacyDb).orderBy(
-    'p.FechaCaptura',
-    'desc',
-  ) as Promise<ProspectoRow[]>;
+/** Unpaginated - the whole filtered range from both CRMs, for CSV export. */
+export async function getProspectosForExport(db: Knex, legacyDb: Knex, fechaInicial: string, fechaFinal: string): Promise<ProspectoRow[]> {
+  const [legacy, nuevo] = await Promise.all([
+    selectProspectoColumns(baseProspectosQuery(legacyDb, fechaInicial, fechaFinal), legacyDb).orderBy('p.FechaCaptura', 'desc') as Promise<ProspectoRow[]>,
+    crmRows(db, { from: fechaInicial, to: fechaFinal }),
+  ]);
+  const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
+  return [...nuevo, ...tagLegacy(legacy)].sort((a, b) => day(b.fecha_captura).localeCompare(day(a.fecha_captura)));
 }

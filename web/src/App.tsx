@@ -19,10 +19,15 @@ import { CobranzaIncentivesPage } from './pages/CobranzaIncentivesPage';
 import { PostventaReportPage } from './pages/PostventaReportPage';
 import { LogisticaReportPage } from './pages/LogisticaReportPage';
 import { NotasReportPage } from './pages/NotasReportPage';
+import { ColombiaRenovacionesPage } from './pages/ColombiaRenovacionesPage';
 import { ContratosReportPage } from './pages/ContratosReportPage';
 import { CommissionLevelsPage } from './pages/CommissionLevelsPage';
 import { PaymentsHistoryPage } from './pages/PaymentsHistoryPage';
 import { WorkPlanPage } from './pages/WorkPlanPage';
+import { LeadsPage } from './pages/LeadsPage';
+import { LeadDetailPage } from './pages/LeadDetailPage';
+import { CrmTasksPage } from './pages/CrmTasksPage';
+import { CrmCalendarPage } from './pages/CrmCalendarPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 // recharts is a sizeable dependency only needed on these chart pages - lazy-loading it keeps the
@@ -33,6 +38,7 @@ const PartidaAnalyticsPage = lazy(() =>
 const ZammadTicketsAnalyticsPage = lazy(() =>
   import('./pages/ZammadTicketsAnalyticsPage').then((m) => ({ default: m.ZammadTicketsAnalyticsPage }))
 );
+const MedicosArgentinaPage = lazy(() => import('./pages/MedicosArgentinaPage').then((m) => ({ default: m.MedicosArgentinaPage })));
 const HrReportPage = lazy(() => import('./pages/HrReportPage').then((m) => ({ default: m.HrReportPage })));
 const MarketingReportPage = lazy(() => import('./pages/MarketingReportPage').then((m) => ({ default: m.MarketingReportPage })));
 const MarketingInputsPage = lazy(() => import('./pages/MarketingInputsPage').then((m) => ({ default: m.MarketingInputsPage })));
@@ -111,6 +117,46 @@ export function App() {
           }
         />
         <Route
+          path="/crm/leads"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <LeadsPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/crm/tareas"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <CrmTasksPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/crm/calendario"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <CrmCalendarPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/crm/leads/:id"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <LeadDetailPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/reports/plan-trabajo"
           element={
             <RequireAuth>
@@ -126,6 +172,16 @@ export function App() {
             <RequireAuth>
               <PageTransition>
                 <NotasReportPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/colombia-renovaciones"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <ColombiaRenovacionesPage />
               </PageTransition>
             </RequireAuth>
           }
@@ -275,6 +331,18 @@ export function App() {
               <PageTransition>
                 <Suspense fallback={<LoadingState label="Cargando..." />}>
                   <LogisticaTicketPage />
+                </Suspense>
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/medicos-argentina"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <Suspense fallback={<LoadingState label="Cargando..." />}>
+                  <MedicosArgentinaPage />
                 </Suspense>
               </PageTransition>
             </RequireAuth>

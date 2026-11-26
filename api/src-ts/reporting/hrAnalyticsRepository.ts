@@ -132,3 +132,67 @@ export async function getHrBreakdown(db: Knex, dimension: HrDimension, activeOnl
     .map((row) => ({ key: String(row.grp), count: Number(row.cnt) }))
     .sort((a, b) => b.count - a.count);
 }
+
+/**
+ * One anonymized row per employee (no names/emails) - the Headcount/HHRR dashboard rebuilds
+ * month-by-month headcount, hires, departures and turnover client-side from hire/termination
+ * dates, the same way HR's reference dashboard does. PeopleForce termination_type_id values map to
+ * 20032 = Voluntario, 20033 = Involuntario, 20034 = Mutuo acuerdo (checked against HR's own export).
+ */
+export interface HrEmployeeFact {
+  country: string | null;
+  gender: string | null;
+  brand: string | null;
+  department: string | null;
+  hire: string | null;
+  end: string | null;
+  term: 'Voluntario' | 'Involuntario' | 'Mutuo acuerdo' | null;
+}
+
+const TERMINATION_TYPES: Record<number, HrEmployeeFact['term']> = {
+  20032: 'Voluntario',
+  20033: 'Involuntario',
+  20034: 'Mutuo acuerdo',
+};
+
+const isoDate = (value: unknown): string | null => {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+};
+
+export async function getHrEmployeeFacts(db: Knex): Promise<HrEmployeeFact[]> {
+  const rows = (await db(TABLE)
+    .select('location_name', 'gender_name', 'division_name', 'department_name', 'hired_on', 'termination_effective_on', 'termination_type_id', 'active')
+    .whereNotNull('hired_on')) as Array<Record<string, unknown>>;
+
+  return rows.map((r) => {
+    const end = Number(r.active) === 1 ? null : isoDate(r.termination_effective_on);
+    return {
+      country: (r.location_name as string | null) ?? null,
+      gender: (r.gender_name as string | null) ?? null,
+      brand: (r.division_name as string | null) ?? null,
+      department: (r.department_name as string | null) ?? null,
+      hire: isoDate(r.hired_on),
+      end,
+      term: end ? TERMINATION_TYPES[Number(r.termination_type_id)] ?? null : null,
+    };
+  });
+}
+
+export interface HrIncapacityRow {
+  country: string | null;
+  year: number;
+  days: number;
+}
+
+/** Approved medical-leave ("Registro de Incapacidad") requests, with the employee's country. */
+export async function getHrIncapacities(db: Knex): Promise<HrIncapacityRow[]> {
+  const rows = (await db.raw(
+    `SELECT P.location_name AS country, YEAR(L.starts_on) AS yr, L.amount AS days
+     FROM peopleforce_leave_requests L
+     LEFT JOIN ${TABLE} P ON P.peopleforce_id = L.employee_id
+     WHERE L.state = 'approved' AND L.starts_on IS NOT NULL AND L.leave_type_name LIKE '%ncapacidad%'`,
+  )) as Array<{ country: string | null; yr: number; days: number | string | null }>;
+  return rows.map((r) => ({ country: r.country, year: Number(r.yr), days: Number(r.days ?? 0) }));
+}

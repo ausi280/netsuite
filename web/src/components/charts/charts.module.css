@@ -3,7 +3,7 @@
   border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 24px;
+  padding: 20px 22px;
 }
 
 .chartWrapper {
@@ -40,18 +40,20 @@
   color: var(--color-secondary);
 }
 
+/* HR dashboard tooltip: dark translucent box with white text. */
 .tooltip {
-  background: var(--color-white);
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
-  padding: 10px 14px;
-  box-shadow: var(--shadow-tile);
+  background: rgba(0, 0, 0, 0.8);
+  border: none;
+  border-radius: 6px;
+  padding: 8px 11px;
   font-family: var(--font-body);
+  color: var(--color-white);
 }
 
 .tooltipLabel {
   font-size: 12px;
-  color: var(--color-secondary);
+  font-weight: 700;
+  color: var(--color-white);
   margin-bottom: 4px;
 }
 
@@ -69,14 +71,14 @@
 }
 
 .tooltipValue {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-neutral-900);
+  color: var(--color-white);
 }
 
 .tooltipMetric {
   font-size: 12px;
-  color: var(--color-secondary);
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .legendRow {
@@ -88,6 +90,13 @@
   border-top: 1px solid var(--color-neutral-200);
 }
 
+.legendSwatchRound {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
 .legendItem {
   display: flex;
   align-items: center;
@@ -97,9 +106,9 @@
 }
 
 .legendSwatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
   flex-shrink: 0;
 }
 
@@ -150,6 +159,7 @@
   font-weight: 500;
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-neutral-200);
+  white-space: nowrap;
 }
 
 .table td {

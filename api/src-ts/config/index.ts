@@ -305,3 +305,23 @@ export function getPeopleforceConfig(): PeopleforceConfig {
 }
 
 export * from './types';
+
+export interface SesameConfig {
+  /** Public API base for the company's region, e.g. https://api-br1.sesametime.com (no trailing slash). */
+  url: string;
+  apiKey: string;
+}
+
+/**
+ * Reads SESAME (time tracking) from config/env.json, or the SESAME_URL / SESAME_API_KEY env vars
+ * (App Service settings). Lazily read - only the Reporte Asistencia needs it.
+ */
+export function getSesameConfig(): SesameConfig {
+  const raw = (legacyConfig.env && legacyConfig.env.SESAME) || {};
+  const url = process.env.SESAME_URL || raw.URL;
+  const apiKey = process.env.SESAME_API_KEY || raw.API_KEY;
+  if (!url || !apiKey) {
+    throw new Error('Missing SESAME configuration (URL/API_KEY) in config/env.json or SESAME_* env vars.');
+  }
+  return { url: String(url).replace(/\/+$/, ''), apiKey: String(apiKey) };
+}

@@ -6,9 +6,10 @@
 
 .card {
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 28px;
+  padding: 20px 22px;
 }
 
 .grid {
@@ -22,9 +23,10 @@
 }
 
 .fieldLabel {
-  font-size: 12px;
+  font-size: var(--text-label);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
+  font-weight: 500;
   color: var(--color-secondary);
   margin-bottom: 4px;
 }
@@ -44,22 +46,24 @@
 }
 
 .cardTitle {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
+  margin: 0;
 }
 
 .editButton {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: none;
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
-  padding: 6px 14px;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 7px 14px;
   font-size: 13px;
+  font-weight: 500;
   font-family: var(--font-body);
-  color: var(--color-secondary);
+  color: var(--color-neutral-900);
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent);
 }
@@ -86,17 +90,18 @@
 }
 
 .editLabel {
-  font-size: 12px;
+  font-size: var(--text-label);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
+  font-weight: 500;
   color: var(--color-secondary);
 }
 
 .editInput,
 .editSelect {
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-white);
   font-size: 14px;
   font-family: var(--font-body);
@@ -127,10 +132,10 @@
   background: var(--color-primary);
   color: var(--color-white);
   border: none;
-  border-radius: var(--radius-md);
-  padding: 8px 20px;
+  border-radius: var(--radius-pill);
+  padding: 9px 20px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-body);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-fluent);
@@ -150,6 +155,7 @@
   border: none;
   color: var(--color-secondary);
   font-size: 14px;
+  font-weight: 500;
   font-family: var(--font-body);
   cursor: pointer;
 }
@@ -175,7 +181,8 @@
 }
 
 .sectionTitle {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-section-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
+  margin: 0 0 4px;
 }

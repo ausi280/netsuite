@@ -35,10 +35,13 @@ export function DashboardPage() {
           canAccessHr={canAccessHr}
           canAccessCommissions={canAccessCommissions}
           canAccessWorkPlan={data?.canAccessWorkPlan}
+          canAccessCrm={data?.canAccessCrm}
           canAccessProspectos={canAccessProspectos}
           canAccessPostventa={canAccessPostventa}
           canAccessCobranzaCommissions={canAccessCobranzaCommissions}
           canAccessAdministracion={data?.canAccessAdministracion}
+          canAccessMedicosArgentina={data?.canAccessMedicosArgentina}
+          canAccessAsistencia={data?.canAccessAsistencia}
         />
       ) : null}
     </AppShell>

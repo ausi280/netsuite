@@ -70,7 +70,12 @@ export type PermissionKey =
   | 'marketing_inputs'
   | 'postventa'
   | 'logistica_reporte'
-  | 'administracion';
+  | 'administracion'
+  /** Médicos Argentina - doctors' monthly fees with their bank data (see medicosArgentinaController.ts). */
+  | 'medicos_argentina'
+  | 'asistencia'
+  /** CRM (Callcenter): see every lead and the Callcenter queue, assign / reassign / withdraw leads - without a gerente's metas / approval powers (see commercialScope.ts). */
+  | 'crm_all';
 
 export interface SortConfig {
   column: string;

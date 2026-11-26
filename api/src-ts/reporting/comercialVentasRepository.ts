@@ -72,7 +72,7 @@ function nameWords(name: string): string[] {
 
 /** Order-insensitive name key, so NetSuite's "PINEDA LOZA, JAZMIN" and CryoWeb's "JAZMIN PINEDA
  * LOZA" are the same person. */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   return nameWords(name).join(' ');
 }
 
@@ -85,7 +85,7 @@ function nameKey(name: string): string {
  * HERNANDEZ" next to the active "MORENO HERNANDEZ, ARACELI") - NetSuite's usual "APELLIDOS, NOMBRE"
  * spelling wins.
  */
-function resolveToNetSuiteName(cryoWebName: string, netSuiteNames: string[]): string {
+export function resolveToNetSuiteName(cryoWebName: string, netSuiteNames: string[]): string {
   const words = nameWords(cryoWebName);
   if (words.length === 0) return cryoWebName;
   const candidates = netSuiteNames.filter((nsName) => {

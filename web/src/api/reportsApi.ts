@@ -4,6 +4,7 @@ import type {
   AnualidadesReport,
   AnualidadesFlujoReport,
   AdminUserSummary,
+  PeopleforceManager,
   ApiSuccess,
   ChargeDomiciledRequest,
   ChargeDomiciledResponse,
@@ -31,6 +32,10 @@ import type {
   HrBreakdownRow,
   HrDailyResponse,
   HrDailyRow,
+  AsistenciaReport,
+  AsistenciaResponse,
+  HrEmployeesData,
+  HrEmployeesResponse,
   HrDimension,
   HrLeaveReport,
   HrLeaveResponse,
@@ -44,6 +49,9 @@ import type {
   NotaCobranza,
   NotesReportResponse,
   NotesReportRow,
+  ColombiaRenovacionesResponse,
+  MedicosArgentinaReport,
+  ColombiaRenovacionRow,
   PaginatedRows,
   PartidaAnalyticsResponse,
   PartidaBreakdownRow,
@@ -100,6 +108,9 @@ import type {
   WorkPlanActivityInput,
   WorkPlanCatalogOption,
   WorkPlanResponse,
+  WorkPlanActivityState,
+  WorkPlanTeamResponse,
+  WorkPlanVisitInput,
 } from './types';
 
 export interface EntitiesResult {
@@ -108,11 +119,14 @@ export interface EntitiesResult {
   canAccessHr: boolean;
   canAccessCommissions: boolean;
   canAccessWorkPlan: boolean;
+  canAccessCrm: boolean;
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
   canAccessPostventa: boolean;
   canAccessLogisticaReporte: boolean;
   canAccessAdministracion: boolean;
+  canAccessMedicosArgentina: boolean;
+  canAccessAsistencia: boolean;
   canManagePricing: boolean;
 }
 
@@ -145,11 +159,14 @@ export async function fetchEntities(token: string | null): Promise<EntitiesResul
     canAccessHr: result.canAccessHr,
     canAccessCommissions: result.canAccessCommissions,
     canAccessWorkPlan: result.canAccessWorkPlan,
+    canAccessCrm: Boolean(result.canAccessCrm),
     canAccessProspectos: result.canAccessProspectos,
     canAccessCobranzaCommissions: result.canAccessCobranzaCommissions,
     canAccessPostventa: result.canAccessPostventa,
     canAccessLogisticaReporte: Boolean(result.canAccessLogisticaReporte),
     canAccessAdministracion: Boolean(result.canAccessAdministracion),
+    canAccessMedicosArgentina: Boolean(result.canAccessMedicosArgentina),
+    canAccessAsistencia: Boolean(result.canAccessAsistencia),
     canManagePricing: Boolean(result.canManagePricing),
   };
 }
@@ -483,15 +500,15 @@ export async function fetchHrAnalytics(token: string | null, dimension: HrDimens
   return result.data;
 }
 
-/** Admin-only: vacations and other leave from PeopleForce for one year (see HrLeaveReport). */
-export async function fetchHrLeave(token: string | null, year: number): Promise<HrLeaveReport> {
-  const result = await apiFetch<HrLeaveResponse>(`/reports/hr/leave?year=${year}`, { token });
+/** Admin-only: vacations and other leave from PeopleForce for one year and country ('LATAM' = all). */
+export async function fetchHrLeave(token: string | null, year: number, country = 'LATAM'): Promise<HrLeaveReport> {
+  const result = await apiFetch<HrLeaveResponse>(`/reports/hr/leave?year=${year}&country=${encodeURIComponent(country)}`, { token });
   return result.data;
 }
 
-/** Admin-only: active headcount and people on leave per day over the last `days` days. */
-export async function fetchHrDaily(token: string | null, days: number): Promise<HrDailyRow[]> {
-  const result = await apiFetch<HrDailyResponse>(`/reports/hr/daily?days=${days}`, { token });
+/** Admin-only: active headcount and people on leave per day over the last `days` days, for one country ('LATAM' = all). */
+export async function fetchHrDaily(token: string | null, days: number, country = 'LATAM'): Promise<HrDailyRow[]> {
+  const result = await apiFetch<HrDailyResponse>(`/reports/hr/daily?days=${days}&country=${encodeURIComponent(country)}`, { token });
   return result.data;
 }
 
@@ -521,7 +538,13 @@ export async function fetchAdminUsers(token: string | null): Promise<AdminUserSu
   return result.data;
 }
 
-/** Admin-only: overwrites one user's isAdmin/allowedEntities/allowedSubsidiaries. */
+/** Admin-only: PeopleForce employees who manage someone (for the user card's boss picker). */
+export async function fetchPeopleforceManagers(token: string | null): Promise<PeopleforceManager[]> {
+  const result = await apiFetch<ApiSuccess<PeopleforceManager[]>>('/reports/admin/peopleforce-managers', { token });
+  return result.data;
+}
+
+/** Admin-only: overwrites one user's isAdmin/allowedEntities/allowedSubsidiaries/peopleforceId. */
 export async function updateAdminUserPermissions(token: string | null, oid: string, update: UserPermissionUpdate): Promise<void> {
   await apiFetch(`/reports/admin/users/${encodeURIComponent(oid)}`, {
     token,
@@ -781,6 +804,8 @@ export interface ProspectosResult {
   pageSize: number;
   total: number;
   totalPages: number;
+  /** How many of total come from the new CRM. */
+  totalNuevo: number;
 }
 
 /** "Prospectos" CRM lead-funnel report - see api/src-ts/reporting/prospectosRepository.ts. */
@@ -792,7 +817,7 @@ export async function fetchProspectos(token: string | null, params: ProspectosPa
     pageSize: String(params.pageSize),
   });
   const result = await apiFetch<ProspectosResponse>(`/reports/prospectos?${query.toString()}`, { token });
-  return { data: result.data, page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages };
+  return { data: result.data, page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages, totalNuevo: result.totalNuevo ?? 0 };
 }
 
 /** CSV of every prospecto captured in the date range (unpaginated - the whole filtered set), same convention as fetchEntityExportCsv. */
@@ -1058,6 +1083,34 @@ export async function fetchNotesReportExportCsv(token: string | null, dateFrom: 
   return apiFetchBlob(`/reports/notas/export?${query.toString()}`, { token });
 }
 
+/** "Renovaciones Colombia" - one row per renewed service on every Colombia renewal invoice dated
+ * within [dateFrom, dateTo] ("YYYY-MM-DD"), queried live from NetSuite - see
+ * api/src-ts/reporting/colombiaRenovacionesRepository.ts. */
+export async function fetchColombiaRenovaciones(token: string | null, dateFrom: string, dateTo: string): Promise<ColombiaRenovacionRow[]> {
+  const query = new URLSearchParams({ dateFrom, dateTo });
+  const result = await apiFetch<ColombiaRenovacionesResponse>(`/reports/colombia-renovaciones?${query.toString()}`, { token });
+  return result.data;
+}
+
+/** CSV of the same report, with the column headers Colombia's spreadsheet uses. */
+export async function fetchColombiaRenovacionesExportCsv(token: string | null, dateFrom: string, dateTo: string): Promise<Blob> {
+  const query = new URLSearchParams({ dateFrom, dateTo });
+  return apiFetchBlob(`/reports/colombia-renovaciones/export?${query.toString()}`, { token });
+}
+
+/** Médicos Argentina - doctors' monthly fees for [from, to] (months, YYYY-MM). */
+export async function fetchMedicosArgentina(token: string | null, from: string, to: string): Promise<MedicosArgentinaReport> {
+  const query = new URLSearchParams({ from, to });
+  const result = await apiFetch<ApiSuccess<MedicosArgentinaReport>>(`/reports/medicos-argentina?${query.toString()}`, { token });
+  return result.data;
+}
+
+/** CSV of the same report - one row per contract, with the doctor's payment columns. */
+export async function fetchMedicosArgentinaExportCsv(token: string | null, from: string, to: string): Promise<Blob> {
+  const query = new URLSearchParams({ from, to });
+  return apiFetchBlob(`/reports/medicos-argentina/export?${query.toString()}`, { token });
+}
+
 export interface ContratosReportParams {
   page: number;
   pageSize: number;
@@ -1269,6 +1322,53 @@ export async function fetchWorkPlanPdf(token: string | null, target: WorkPlanTar
   return apiFetchBlob(`/reports/work-plans/pdf?${query.toString()}`, { token });
 }
 
+function workPlanQuery(target: WorkPlanTarget): string {
+  const query = new URLSearchParams({ month: String(target.month), year: String(target.year) });
+  if (target.vendedor) query.set('vendedor', target.vendedor);
+  return query.toString();
+}
+
+export async function fetchWorkPlanExport(token: string | null, target: WorkPlanTarget): Promise<Blob> {
+  return apiFetchBlob(`/reports/work-plans/export?${workPlanQuery(target)}`, { token });
+}
+
+/** Gerente / Dirección: one row per vendedor of their team. */
+export async function fetchWorkPlanTeam(token: string | null, month: number, year: number): Promise<WorkPlanTeamResponse> {
+  return apiFetch<WorkPlanTeamResponse>(`/reports/work-plans/team?${workPlanQuery({ month, year })}`, { token });
+}
+
+export async function fetchWorkPlanTeamExport(token: string | null, month: number, year: number): Promise<Blob> {
+  return apiFetchBlob(`/reports/work-plans/team/export?${workPlanQuery({ month, year })}`, { token });
+}
+
+/** Gerente only: monthly metas, applied from the target month on. */
+export async function saveWorkPlanGoals(token: string | null, target: WorkPlanTarget, goal: { visitas: number; prospectos: number }): Promise<void> {
+  await apiFetch('/reports/work-plans/goals', jsonRequest(token, 'PUT', { ...target, ...goal }));
+}
+
+export async function setWorkPlanApproval(token: string | null, target: WorkPlanTarget, aprobado: boolean): Promise<void> {
+  await apiFetch('/reports/work-plans/approval', jsonRequest(token, 'PUT', { ...target, aprobado }));
+}
+
+export async function setWorkPlanActivityState(token: string | null, id: number, estado: WorkPlanActivityState): Promise<void> {
+  await apiFetch(`/reports/work-plans/activities/${id}/estado`, jsonRequest(token, 'PUT', { estado }));
+}
+
+export async function registerWorkPlanVisit(
+  token: string | null,
+  input: WorkPlanVisitInput,
+): Promise<{ visitId: number; activityId: number; fueraPlan: boolean; fecha: string; hora: string }> {
+  const result = await apiFetch<ApiSuccess<{ visitId: number; activityId: number; fueraPlan: boolean; fecha: string; hora: string }>>(
+    '/reports/work-plans/visits',
+    jsonRequest(token, 'POST', input),
+  );
+  return result.data;
+}
+
+export async function fetchWorkPlanVisitSignature(token: string | null, visitId: number): Promise<Blob> {
+  return apiFetchBlob(`/reports/work-plans/visits/${visitId}/firma`, { token });
+}
+
 /** NetSuite médicos / hospitales matching q, scoped to the vendedor's subsidiarias. */
 export async function searchWorkPlanCatalog(
   token: string | null,
@@ -1279,5 +1379,19 @@ export async function searchWorkPlanCatalog(
   const query = new URLSearchParams({ q });
   if (vendedor) query.set('vendedor', vendedor);
   const result = await apiFetch<ApiSuccess<WorkPlanCatalogOption[]>>(`/reports/work-plans/catalog/${catalog}?${query.toString()}`, { token });
+  return result.data;
+}
+
+/** Admin-only: anonymized per-employee facts + approved medical leave for the Headcount/HHRR dashboard. */
+export async function fetchHrEmployees(token: string | null): Promise<HrEmployeesData> {
+  const result = await apiFetch<HrEmployeesResponse>('/reports/hr/employees', { token });
+  return result.data;
+}
+
+/** Reporte Asistencia for [from, to] - the server scopes it to the caller's team (or the whole
+ * company / a chosen manager's team for HR and admins). */
+export async function fetchAsistencia(token: string | null, from: string, to: string, managerId: number | null): Promise<AsistenciaReport> {
+  const q = `from=${from}&to=${to}${managerId ? `&managerId=${managerId}` : ''}`;
+  const result = await apiFetch<AsistenciaResponse>(`/reports/asistencia?${q}`, { token });
   return result.data;
 }

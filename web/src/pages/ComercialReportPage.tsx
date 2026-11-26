@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/common/LoadingState';
@@ -447,6 +448,11 @@ function TareasVencidasSection({
   }
 
   const columns: SimpleColumn<TareaVencidaRow>[] = [
+    {
+      key: 'origen',
+      header: 'CRM',
+      render: (r) => (r.origen === 'nuevo' ? <Link to={`/crm/leads/${r.id_prospecto}`}>Nuevo · {r.folio}</Link> : 'Anterior'),
+    },
     { key: 'fecha_inicial', header: 'Fecha Inicial (vencida)', render: (r) => formatDate(r.fecha_inicial) },
     { key: 'tipo_tarea', header: 'Tipo', render: (r) => r.tipo_tarea || '—' },
     { key: 'fecha_cierre', header: 'Fecha Cierre', render: (r) => (r.fecha_cierre ? formatDate(r.fecha_cierre) : 'Nunca cerrada') },
@@ -536,7 +542,7 @@ function TareasVencidasSection({
                 {!isLoading && !isError && data ? (
                   data.data.length > 0 ? (
                     <>
-                      <SimpleTable columns={columns} rows={data.data} getRowKey={(row) => String(row.id_tarea)} />
+                      <SimpleTable columns={columns} rows={data.data} getRowKey={(row) => row.row_key ?? String(row.id_tarea)} />
                       <Pagination
                         page={data.page}
                         pageSize={data.pageSize}

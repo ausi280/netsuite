@@ -1,6 +1,7 @@
 .tableWrapper {
   overflow-x: auto;
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
 }
@@ -20,12 +21,11 @@
 }
 
 .table thead th {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-800);
-  font-weight: 600;
+  background: var(--color-white);
+  color: var(--color-secondary);
+  font-weight: 500;
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--color-neutral-200);
 }
 
 .table tbody tr {

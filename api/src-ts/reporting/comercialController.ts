@@ -30,7 +30,7 @@ export async function getComercialReportRoute(req: Request, res: Response): Prom
     return;
   }
 
-  const result = await getProspectosPorTareas(getLegacyDb(), range.dateFrom, range.dateTo);
+  const result = await getProspectosPorTareas(getLegacyDb(), range.dateFrom, range.dateTo, knex);
   res.status(200).json({ success: true, ...result });
 }
 

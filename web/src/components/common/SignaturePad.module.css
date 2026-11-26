@@ -1,0 +1,26 @@
+.wrap {
+  position: relative;
+}
+
+/* Always white with a dark stroke, also in dark mode - it's a signature on paper, and the exported
+   PNG has to look the same as what the doctor saw. */
+.canvas {
+  display: block;
+  width: 100%;
+  height: 160px;
+  background: #ffffff;
+  border: 1.5px dashed var(--color-neutral-300);
+  border-radius: var(--radius-md);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #8d92a2;
+  font-size: 13px;
+  pointer-events: none;
+}

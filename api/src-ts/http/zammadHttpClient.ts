@@ -55,6 +55,13 @@ export interface ZammadHttpClientConfig {
   relayUrl: string;
   relaySecret: string;
   timeoutMs?: number;
+  /** ZAMMAD.MODE = "direct": call {directUrl}/api/v1/tickets/search with directToken instead of
+   * the relay (same switch logisticaTicketController.ts uses for ticket creation). */
+  mode?: 'relay' | 'direct';
+  directUrl?: string | null;
+  directToken?: string | null;
+  /** In direct mode, retry through the relay only when Zammad gave no HTTP response at all. */
+  fallbackToRelay?: boolean;
 }
 
 /**
@@ -73,18 +80,39 @@ export class ZammadHttpClient {
   async searchTickets(params: ZammadSearchParams): Promise<RawZammadTicket[]> {
     return withRetry(
       async () => {
-        const response = await axios.get<RawZammadTicket[]>(this.config.relayUrl, {
-          params: {
-            query: params.query,
-            page: params.page,
-            per_page: params.perPage,
-            sort_by: 'updated_at',
-            order_by: 'asc',
-            expand: true,
-          },
-          headers: { 'X-Relay-Secret': this.config.relaySecret },
-          timeout: this.config.timeoutMs ?? 30000,
-        });
+        const query = {
+          query: params.query,
+          page: params.page,
+          per_page: params.perPage,
+          sort_by: 'updated_at',
+          order_by: 'asc',
+          expand: true,
+        };
+        const timeout = this.config.timeoutMs ?? 30000;
+        const viaRelay = () =>
+          axios.get<RawZammadTicket[]>(this.config.relayUrl, {
+            params: query,
+            headers: { 'X-Relay-Secret': this.config.relaySecret },
+            timeout,
+          });
+
+        let response;
+        if (this.config.mode === 'direct' && this.config.directUrl && this.config.directToken) {
+          try {
+            response = await axios.get<RawZammadTicket[]>(`${this.config.directUrl}/api/v1/tickets/search`, {
+              params: query,
+              headers: { Authorization: `Token token=${this.config.directToken}` },
+              timeout,
+            });
+          } catch (error: any) {
+            // A real Zammad response (auth error, 4xx/5xx) is final; only a dropped connection falls back.
+            if (error?.response || this.config.fallbackToRelay === false || !this.config.relayUrl) throw error;
+            this.logger.warn({ error: error?.code ?? error?.message }, 'Direct Zammad search got no response, falling back to relay');
+            response = await viaRelay();
+          }
+        } else {
+          response = await viaRelay();
+        }
         // Anything but a ticket array (e.g. a relay/Zammad error object) must fail the run - quietly
         // treating it as "no tickets" would let the sync report success while ingesting nothing.
         if (!Array.isArray(response.data)) {

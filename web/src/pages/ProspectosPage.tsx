@@ -80,6 +80,11 @@ export function ProspectosPage() {
   }
 
   const columns: SimpleColumn<ProspectoRow>[] = [
+    {
+      key: 'origen',
+      header: 'CRM',
+      render: (r) => (r.origen === 'nuevo' ? <Link to={`/crm/leads/${r.id_prospecto}`}>Nuevo · {r.folio}</Link> : 'Anterior'),
+    },
     { key: 'fecha_captura', header: 'Fecha Captura', render: (r) => formatDate(r.fecha_captura) },
     { key: 'madre', header: 'Madre', render: (r) => r.madre_completo?.trim() || '—' },
     { key: 'padre', header: 'Padre', render: (r) => r.padre_completo?.trim() || '—' },
@@ -162,7 +167,9 @@ export function ProspectosPage() {
         <div className={styles.summaryBar}>
           <div className={styles.summaryStat}>
             <span className={styles.summaryValue}>{numberFormatter.format(data.total)}</span>
-            <span className={styles.summaryLabel}>prospectos en el periodo</span>
+            <span className={styles.summaryLabel}>
+              prospectos en el periodo{data.totalNuevo ? ` (${numberFormatter.format(data.totalNuevo)} del CRM nuevo)` : ''}
+            </span>
           </div>
           <div className={styles.summaryStat}>
             <span className={styles.summaryValue}>{numberFormatter.format(convertedCount)}</span>
@@ -177,7 +184,7 @@ export function ProspectosPage() {
       {!isLoading && !isError && data ? (
         data.data.length > 0 ? (
           <>
-            <SimpleTable columns={columns} rows={data.data} getRowKey={(row) => String(row.id_prospecto)} />
+            <SimpleTable columns={columns} rows={data.data} getRowKey={(row) => row.row_key} />
             <Pagination
               page={data.page}
               pageSize={data.pageSize}

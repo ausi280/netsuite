@@ -59,7 +59,10 @@ export type PermissionKey =
   | 'marketing_inputs'
   | 'postventa'
   | 'logistica_reporte'
-  | 'administracion';
+  | 'administracion'
+  | 'medicos_argentina'
+  | 'asistencia'
+  | 'crm_all';
 
 export interface EntitySummary {
   key: ReportEntityKey;
@@ -126,6 +129,8 @@ export interface EntitiesResponse {
   canAccessCommissions: boolean;
   /** Plan de trabajo: gerentes (full commissions access) and vendedores planning their own month. */
   canAccessWorkPlan: boolean;
+  /** CRM leads - same people as the Plan de trabajo (vendedores, gerentes, Callcenter, Dirección). */
+  canAccessCrm?: boolean;
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
   canAccessPostventa: boolean;
@@ -133,6 +138,10 @@ export interface EntitiesResponse {
   canAccessLogisticaReporte?: boolean;
   /** Reporte Administración - the standalone 'administracion' grant (or admin). */
   canAccessAdministracion: boolean;
+  /** Médicos Argentina - the standalone 'medicos_argentina' grant (or admin); shows bank data. */
+  canAccessMedicosArgentina: boolean;
+  /** Reporte Asistencia - HR/admin/'asistencia' grant (whole company), or any PeopleForce manager (own team). */
+  canAccessAsistencia?: boolean;
   /** "Descuentos por años" - a fixed allowlist of two people on the API (not implied by isAdmin). */
   canManagePricing: boolean;
 }
@@ -254,11 +263,70 @@ export interface WorkPlanActivityInput {
   notas: string | null;
 }
 
+export type WorkPlanActivityState = 'planeada' | 'realizada' | 'cancelada';
+export const WORK_PLAN_VISIT_KINDS = ['Médico', 'Médico y asistente'] as const;
+
 export interface WorkPlanActivity extends WorkPlanActivityInput {
   id: number;
+  estado: WorkPlanActivityState;
+  /** A visit registered without having been planned. */
+  fuera_plan: boolean;
+  /** 'YYYY-MM-DD HH:MM:SS' */
+  realizada_at: string | null;
+  visita_id: number | null;
+}
+
+export interface WorkPlanGoal {
+  visitas: number;
+  prospectos: number;
+  desde_year: number;
+  desde_month: number;
+  set_by: string | null;
+  updated_at: string;
+}
+
+export interface WorkPlanMetaProgress {
+  meta: number | null;
+  /** null = the legacy CRM couldn't be read ("sin dato"). */
+  real: number | null;
+}
+
+export interface WorkPlanProgress {
+  visitas: WorkPlanMetaProgress & { planeadas: number };
+  prospectos: WorkPlanMetaProgress;
+  venta_core: WorkPlanMetaProgress;
+  venta_genetica: WorkPlanMetaProgress;
+}
+
+export interface WorkPlanVisit {
+  id: number;
+  activity_id: number | null;
+  fecha: string;
+  hora: string;
+  medico_nombre: string | null;
+  hospital_nombre: string | null;
+  tipo_visita: string;
+  nota: string;
+  lat: number | null;
+  lng: number | null;
+  precision_m: number | null;
+  fuera_plan: boolean;
+  registrado_por: string | null;
+}
+
+export interface CrmAuditEntry {
+  id: number;
+  entity: string;
+  entity_id: string;
+  action: string;
+  detail: string | null;
+  user_email: string | null;
+  user_name: string | null;
+  created_at: string;
 }
 
 export interface WorkPlan {
+  plan_id: number | null;
   vendedor_id: string;
   vendedor_nombre: string;
   year: number;
@@ -273,7 +341,56 @@ export interface WorkPlan {
     core: number | null;
     genetica: number | null;
   };
+  aprobacion: { por: string | null; nombre: string | null; at: string } | null;
+  /** Changes the vendedor made after approval - the approval is withdrawn until the gerencia approves them. */
+  cambios_desde_aprobacion: number;
+  /** Those changes, oldest first (bitácora entries) - empty when there are none. */
+  cambios_pendientes: CrmAuditEntry[];
   activities: WorkPlanActivity[];
+  /** Meta in force this month (visitas / prospectos) - null when the gerencia hasn't set one. */
+  goal: WorkPlanGoal | null;
+  /** Gerente only. */
+  goal_history: WorkPlanGoal[];
+  progress: WorkPlanProgress;
+  /** False when the legacy CRM couldn't be read (prospectos/venta real unknown). */
+  legacy_ok: boolean;
+  visits: WorkPlanVisit[];
+  log: CrmAuditEntry[];
+}
+
+export interface WorkPlanTeamRow {
+  vendedor_id: string;
+  nombre: string;
+  plan_id: number | null;
+  aprobacion_at: string | null;
+  aprobado_por_nombre: string | null;
+  cambios_desde_aprobacion: number;
+  actividades: number;
+  otras_actividades: number;
+  visitas_vencidas: number;
+  goal: WorkPlanGoal | null;
+  progress: WorkPlanProgress;
+}
+
+export interface WorkPlanTeamResponse {
+  success: true;
+  data: WorkPlanTeamRow[];
+  legacyOk: boolean;
+  today: string;
+}
+
+export interface WorkPlanVisitInput {
+  activity_id: number | null;
+  medico_netsuite_id: string | null;
+  medico_nombre: string | null;
+  hospital_netsuite_id: string | null;
+  hospital_nombre: string | null;
+  tipo_visita: string;
+  nota: string;
+  firma: string;
+  lat: number | null;
+  lng: number | null;
+  precision_m: number | null;
 }
 
 export interface WorkPlanVendedor {
@@ -287,8 +404,17 @@ export interface WorkPlanResponse {
   success: true;
   /** Null for a gerente who hasn't picked a vendedor yet. */
   data: WorkPlan | null;
+  /** Dirección or a gerente with a team - sees the team view and picks vendedores. */
   isGerente: boolean;
   vendedores: WorkPlanVendedor[];
+  /** 'YYYY-MM-DD' in Mexico City. */
+  today: string;
+  /** The caller's own vendedor id, if they sell. */
+  selfVendedorId: string | null;
+  /** Acts as this vendedor's gerente: metas, objetivos, approval. Absent when data is null. */
+  canManage?: boolean;
+  /** Own plan, current month - can register visits. */
+  canRegisterVisits?: boolean;
 }
 
 export interface WorkPlanCatalogOption {
@@ -609,6 +735,8 @@ export interface AdminUserSummary {
   isAdmin: boolean;
   allowedEntities: PermissionKey[];
   allowedSubsidiaries: string[];
+  /** Admin link to a PeopleForce employee (Asistencia team scope); null = matched by sign-in email. */
+  peopleforceId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -617,6 +745,16 @@ export interface UserPermissionUpdate {
   isAdmin: boolean;
   allowedEntities: PermissionKey[];
   allowedSubsidiaries: string[];
+  peopleforceId: number | null;
+}
+
+/** A PeopleForce employee with active reports - options for the admin "jefe en PeopleForce" picker. */
+export interface PeopleforceManager {
+  id: number;
+  name: string;
+  email: string | null;
+  country: string | null;
+  reports: number;
 }
 
 /** One app_pricing row as the admin pricing screen sees it - discount is a percentage (0-50). */
@@ -995,6 +1133,12 @@ export interface ProspectoRow {
   fecha_venta: string | null;
   folio_contrato: string | null;
   mes_cancelacion: number | null;
+  /** Which CRM it comes from while both run side by side. */
+  origen: 'anterior' | 'nuevo';
+  /** New-CRM folio - null for prospects of the CRM anterior. */
+  folio: string | null;
+  /** Unique across both CRMs (their ids overlap). */
+  row_key: string;
 }
 
 export interface ProspectosResponse {
@@ -1004,6 +1148,8 @@ export interface ProspectosResponse {
   pageSize: number;
   total: number;
   totalPages: number;
+  /** How many of total come from the new CRM. */
+  totalNuevo?: number;
 }
 
 /** One (year, month) bucket of "Reporte de Marketing"'s sales-by-month chart - a "sale" is any
@@ -1188,6 +1334,12 @@ export interface TareaVencidaRow {
   madre_completo: string | null;
   padre_completo: string | null;
   telefonos: string | null;
+  /** Which CRM it comes from while both run side by side. */
+  origen?: 'anterior' | 'nuevo';
+  /** New-CRM folio - null for the CRM anterior. */
+  folio?: string | null;
+  /** Unique across both CRMs (their ids overlap). */
+  row_key?: string;
 }
 
 export interface TareasVencidasResponse {
@@ -1342,6 +1494,36 @@ export interface NotesReportRow {
   /** Which system this note came from - "Sistema Anterior" (pre-NetSuite CryoCell NotasCobranza)
    * or "NetSuite" (NetSuite-native Notes) - confirmed by the user. */
   sistema: NotesReportSistema;
+}
+
+/** One renewed service on a Colombia renewal invoice - see
+ * api/src-ts/reporting/colombiaRenovacionesRepository.ts for each field's NetSuite source. Dates
+ * are "YYYY-MM-DD". */
+export interface ColombiaRenovacionRow {
+  contrato: string | null;
+  titular1_nombre: string | null;
+  titular1_cedula: string | null;
+  titular2_nombre: string | null;
+  /** Always null - NetSuite's family-member record has no cédula field. */
+  titular2_cedula: string | null;
+  especimen: string | null;
+  fecha_renovacion: string | null;
+  fecha_inicio_vigencia: string | null;
+  fecha_fin_vigencia: string | null;
+  anios_renovar: number | null;
+  servicio_renovado: string | null;
+  valor_facturado: number;
+  valor_pagado: number;
+  metodo_pago: string | null;
+  recibos: string | null;
+  factura: string;
+  fecha_factura: string;
+  vendedor: string | null;
+}
+
+export interface ColombiaRenovacionesResponse {
+  success: true;
+  data: ColombiaRenovacionRow[];
 }
 
 export interface NotesReportResponse {
@@ -1593,4 +1775,113 @@ export interface MarketingTicketsResponse {
   byOwner: PostventaOwnerRow[];
   byAsunto: PostventaAsuntoRow[];
   cerradosByMonth: PostventaResueltoMonthRow[];
+}
+
+/** Headcount/HHRR dashboard - anonymized per-employee facts (see getHrEmployeeFacts in
+ * api/src-ts/reporting/hrAnalyticsRepository.ts). Dates are yyyy-MM-dd. */
+export interface HrEmployeeFact {
+  country: string | null;
+  gender: string | null;
+  brand: string | null;
+  department: string | null;
+  hire: string | null;
+  end: string | null;
+  term: 'Voluntario' | 'Involuntario' | 'Mutuo acuerdo' | null;
+}
+
+export interface HrIncapacityRow {
+  country: string | null;
+  year: number;
+  days: number;
+}
+
+export interface HrEmployeesData {
+  employees: HrEmployeeFact[];
+  incapacities: HrIncapacityRow[];
+}
+
+export interface HrEmployeesResponse {
+  success: true;
+  data: HrEmployeesData;
+}
+
+/** Reporte Asistencia - see api/src-ts/reporting/asistenciaRepository.ts. Times are HH:mm, employee local time. */
+export interface AsistenciaDay {
+  in: string;
+  out: string | null;
+  outNextDay: boolean;
+  lunchOut: string | null;
+  lunchIn: string | null;
+  ho: boolean;
+  workedMin: number;
+  origin: string | null;
+}
+
+export interface AsistenciaSchedule {
+  name: string;
+  start: string | null;
+  minutes: number;
+}
+
+export interface AsistenciaEmployee {
+  id: string;
+  name: string;
+  dept: string;
+  manager: string | null;
+}
+
+export interface AsistenciaReport {
+  scope: { mode: 'company' | 'team'; managerId: number | null; label: string };
+  managers: Array<{ id: number; name: string }>;
+  from: string;
+  to: string;
+  today: string;
+  employees: AsistenciaEmployee[];
+  days: Record<string, Record<string, AsistenciaDay>>;
+  schedules: Record<string, Record<string, AsistenciaSchedule | null>>;
+  leave: Record<string, Record<string, string>>;
+  dayVolume: Record<string, number>;
+}
+
+export interface AsistenciaResponse {
+  success: true;
+  data: AsistenciaReport;
+}
+
+/** Médicos Argentina (api/src-ts/reporting/medicosArgentinaRepository.ts). */
+export interface MedicoArContract {
+  netsuiteId: string;
+  numero: string | null;
+  fechaAlta: string;
+  cliente: string | null;
+  estatus: string;
+  vendedor: string | null;
+}
+
+export interface MedicoArRow {
+  medicoId: string;
+  nombre: string;
+  cuit: string | null;
+  condicionFacturacion: string | null;
+  cbu: string | null;
+  alias: string | null;
+  visitadora: string | null;
+  contratos: number;
+  tarifa: number;
+  total: number;
+  contracts: MedicoArContract[];
+}
+
+export interface MedicoArMonth {
+  month: string;
+  medicos: MedicoArRow[];
+  totalContratos: number;
+  totalPagar: number;
+}
+
+export interface MedicosArgentinaReport {
+  from: string;
+  to: string;
+  tarifas: Array<{ min: number; label: string; rate: number }>;
+  months: MedicoArMonth[];
 }

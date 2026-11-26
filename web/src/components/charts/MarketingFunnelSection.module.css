@@ -9,14 +9,14 @@
 
 .title {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
-  margin-bottom: 4px;
+  margin: 0 0 4px;
 }
 
 .subtitle {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
   max-width: 720px;
 }
@@ -24,16 +24,19 @@
 .captureLink {
   font-size: 13px;
   font-weight: 500;
-  color: var(--color-primary-text);
-  border: 1px solid var(--color-primary);
-  border-radius: 999px;
-  padding: 6px 14px;
+  color: var(--color-neutral-900);
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 8px 18px;
   white-space: nowrap;
   text-decoration: none;
+  transition: all 0.15s ease;
 }
 
 .captureLink:hover {
-  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .notice {
@@ -64,7 +67,7 @@
 
 .funnelTitle {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-neutral-900);
   margin-bottom: 10px;
 }
@@ -152,9 +155,9 @@
 }
 
 .bottleneckTag {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: var(--text-label);
+  font-weight: 500;
+  letter-spacing: 0.08em;
   color: var(--color-danger);
   text-transform: uppercase;
 }
@@ -162,14 +165,16 @@
 .kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
+  gap: 16px;
   margin-top: 24px;
 }
 
 .kpi {
+  background: var(--color-white);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+  padding: 14px 16px;
 }
 
 .kpiHead {
@@ -180,9 +185,9 @@
 }
 
 .kpiLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-neutral-900);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-secondary);
 }
 
 .kpiHint {
@@ -194,8 +199,9 @@
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 700;
-  color: var(--color-neutral-900);
-  margin-top: 2px;
+  color: var(--color-primary);
+  line-height: 1;
+  margin-top: 6px;
 }
 
 .kpiMeta {
@@ -216,11 +222,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  border-radius: 999px;
-  padding: 2px 8px;
-  color: var(--color-neutral-800);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  color: var(--color-neutral-900);
 }
 
 .badgeDot {
@@ -264,11 +270,11 @@
 
 .sectionTitle {
   font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-label);
+  font-weight: 500;
   color: var(--color-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
   margin: 24px 0 10px;
 }
 
@@ -307,7 +313,7 @@
 
 .convName {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-neutral-900);
 }
 

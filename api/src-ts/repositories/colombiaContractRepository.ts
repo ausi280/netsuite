@@ -1,6 +1,11 @@
 import type { Knex } from 'knex';
 import { upsertRows } from './upsertHelper';
 
+/** custrecord_nso_cc_status "Inactivo" - reported as Abandono (Administración). */
+export const CO_STATUS_INACTIVO = '6';
+// SQL Server caps a statement at 2100 parameters.
+const INACTIVO_STAMP_CHUNK = 1000;
+
 /**
  * Mirrors `customrecord_nso_contract_colombia` ("Contrato Colombia") - Colombia's contracts live
  * here, not in customrecord1184. Only the report-relevant fields are columns; see raw_data for the rest.
@@ -36,6 +41,31 @@ export class ColombiaContractRepository {
   constructor(private readonly db: Knex) {}
 
   async upsertMany(trx: Knex.Transaction, rows: ColombiaContractRow[]): Promise<number> {
-    return upsertRows(this.db, trx, this.table, rows, 'netsuite_id');
+    const upserted = await upsertRows(this.db, trx, this.table, rows, 'netsuite_id');
+    await this.stampInactivoDesde(trx, rows.map((r) => r.netsuite_id));
+    return upserted;
+  }
+
+  /**
+   * NetSuite keeps no date for when a contract went Inactivo (status 6), and the Administración churn
+   * table counts Inactivo as an abandono by that date - so we record it ourselves: the first time a
+   * synced contract is Inactivo, inactivo_desde = the day of the NetSuite edit that brought it here
+   * (its lastmodified, so a delayed sync still dates it right). Reactivated -> cleared. inactivo_desde
+   * is not a NetSuite column, so upsertRows never overwrites it.
+   */
+  private async stampInactivoDesde(trx: Knex.Transaction, ids: string[]): Promise<void> {
+    for (let i = 0; i < ids.length; i += INACTIVO_STAMP_CHUNK) {
+      const chunk = ids.slice(i, i + INACTIVO_STAMP_CHUNK);
+      await trx(this.table)
+        .whereIn('netsuite_id', chunk)
+        .where('custrecord_nso_cc_status', CO_STATUS_INACTIVO)
+        .whereNull('inactivo_desde')
+        .update({ inactivo_desde: trx.raw('CAST(ISNULL(lastmodifieddate_dt, GETDATE()) AS date)') });
+      await trx(this.table)
+        .whereIn('netsuite_id', chunk)
+        .where((q) => q.whereNull('custrecord_nso_cc_status').orWhereNot('custrecord_nso_cc_status', CO_STATUS_INACTIVO))
+        .whereNotNull('inactivo_desde')
+        .update({ inactivo_desde: null });
+    }
   }
 }

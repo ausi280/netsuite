@@ -6,12 +6,13 @@
   "scripts": {
     "setup": "cross-env NODE_ENV=development node scripts/setup.js",
     "setup:prod": "cross-env NODE_ENV=production node scripts/setup.js",
-    "start": "cross-env NODE_ENV=production node server.js",
+    "start": "node scripts/start.js",
     "dev": "cross-env NODE_ENV=development nodemon server.js",
     "build:ts": "tsc -p tsconfig.json",
     "build": "npm run build:ts",
     "dev:ts": "tsc -p tsconfig.json --watch",
-    "sync:ts": "node dist-ts/cli/runSync.js"
+    "sync:ts": "node dist-ts/cli/runSync.js",
+    "package:deploy": "node scripts/package-deploy.js"
   },
   "keywords": [],
   "author": "",

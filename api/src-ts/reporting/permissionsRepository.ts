@@ -9,6 +9,8 @@ export interface ReportUserPermissionsRow {
   is_admin: boolean;
   allowed_entities: string;
   allowed_subsidiaries: string;
+  /** Admin override: this user's PeopleForce employee id (Asistencia team scope). NULL = match by email. */
+  peopleforce_id: number | null;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -21,6 +23,7 @@ export interface ReportUserSummary {
   isAdmin: boolean;
   allowedEntities: string[];
   allowedSubsidiaries: string[];
+  peopleforceId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -29,6 +32,8 @@ export interface UserPermissionUpdate {
   isAdmin: boolean;
   allowedEntities: string[];
   allowedSubsidiaries: string[];
+  /** undefined = leave as is (older clients); null = back to automatic email matching. */
+  peopleforceId?: number | null;
 }
 
 /** Resolved, ready-to-use permission set for one request - never exposes the raw JSON columns. */
@@ -123,6 +128,7 @@ export class PermissionsRepository {
       isAdmin: Boolean(row.is_admin),
       allowedEntities: parseStringArray(row.allowed_entities),
       allowedSubsidiaries: parseStringArray(row.allowed_subsidiaries),
+      peopleforceId: row.peopleforce_id ?? null,
       createdAt: new Date(row.created_at).toISOString(),
       updatedAt: new Date(row.updated_at).toISOString(),
     }));
@@ -136,6 +142,7 @@ export class PermissionsRepository {
         is_admin: update.isAdmin,
         allowed_entities: JSON.stringify(update.allowedEntities),
         allowed_subsidiaries: JSON.stringify(update.allowedSubsidiaries),
+        ...(update.peopleforceId !== undefined ? { peopleforce_id: update.peopleforceId } : {}),
         updated_at: new Date(),
       });
     return affected > 0;

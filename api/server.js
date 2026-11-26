@@ -36,6 +36,15 @@ const corsOptions = {
 };
 const app = express();
 
+// Azure App Service Health check (Monitoring -> Health check, path /api/health). Registered first, with
+// no auth, DB or NetSuite call: Azure pings it every minute per instance and replaces an instance that
+// keeps failing, so a short DB outage must not get healthy containers recycled. Not logged, or the
+// pings would flood the log stream.
+app.get('/api/health', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ status: 'ok', uptime: Math.round(process.uptime()) });
+});
+
 app.use((req, res, next) => {
     console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
     next();

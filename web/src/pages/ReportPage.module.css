@@ -8,14 +8,17 @@
 }
 
 .title {
-  font-size: 24px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
 }
 
 .graphsLink {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;

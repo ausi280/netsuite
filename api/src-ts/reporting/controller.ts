@@ -20,11 +20,14 @@ import { isCobranzaCommissionsFullAccessAllowed } from './cobranzaCommissionsCon
 import { isPostventaAllowed } from './postventaController';
 import { isLogisticaReportAllowed } from './logisticaReportController';
 import { isAdministracionAllowed } from './administracionController';
+import { isMedicosArgentinaAllowed } from './medicosArgentinaController';
 import { isChargeAllowed } from './paymentsChargeController';
 import { isSensitiveActionAllowed } from './auth/sensitiveActions';
 import { resolveSelfVendedorId } from './commissionsRepository';
-import { resolveSelfPlanVendedorId } from './salesWorkPlanRepository';
+import { resolveCommercialScope } from './commercialScope';
 import { resolveSelfCobradorDuenoId, resolveSelfCobradorDuenoSubsidiarias } from './cobranzaCommissionsRepository';
+import { isAsistenciaCompanyAllowed } from './asistenciaController';
+import { resolveManagerId } from './asistenciaRepository';
 
 /** Express 5's ParamsDictionary types named params as `string | string[]` to account for wildcard segments; our routes only ever use simple `:name` segments, which are always plain strings at runtime. */
 export function paramString(value: string | string[]): string {
@@ -81,11 +84,10 @@ async function resolveCanAccessCommissions(permissions: UserPermissions, email: 
   return Boolean(await resolveSelfVendedorId(knex, email));
 }
 
-/** Plan de trabajo: same full-access gate as commissions, or a vendedor planning their own (which
- * also covers a new vendedor with a nivel but no sales yet - see resolveSelfPlanVendedorId). */
-async function resolveCanAccessWorkPlan(permissions: UserPermissions, email: string | null): Promise<boolean> {
-  if (permissions.isAdmin || (permissions.allowedEntities.has('contracts') && permissions.allowedEntities.has('commissions'))) return true;
-  return Boolean(await resolveSelfPlanVendedorId(knex, email));
+/** Plan de trabajo: Dirección (same full-access gate as commissions), a gerente with a PeopleForce
+ * team, or a vendedor planning their own - see commercialScope.ts. */
+async function resolveCanAccessWorkPlan(req: Request): Promise<boolean> {
+  return Boolean(await resolveCommercialScope(knex, req));
 }
 
 /** GET /api/reports/entities — one summary row per entity the caller may see, in registry order. */
@@ -107,7 +109,7 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
   // restriction, same as resolveEntityAccess's own explicit-grant-wins ordering.
   const includeSelfPayments = Boolean(selfCobradorDuenoId) && !explicitConfigs.some((c) => c.key === 'payments');
 
-  const [explicitData, selfPaymentsData, canAccessCommissions, canAccessWorkPlan] = await Promise.all([
+  const [explicitData, selfPaymentsData, canAccessCommissions, canAccessWorkPlan, asistenciaManagerId] = await Promise.all([
     getEntitySummaries(knex, explicitConfigs, subsidiaryRestrictionFor(permissions)),
     includeSelfPayments
       ? resolveSelfCobradorDuenoSubsidiarias(knex, selfCobradorDuenoId!).then((subsidiarias) =>
@@ -115,7 +117,9 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
         )
       : Promise.resolve([]),
     resolveCanAccessCommissions(permissions, email),
-    resolveCanAccessWorkPlan(permissions, email),
+    resolveCanAccessWorkPlan(req),
+    // Reporte Asistencia: managers get their own team automatically (no grant needed).
+    isAsistenciaCompanyAllowed(permissions) ? Promise.resolve(null) : resolveManagerId(knex, { oid: req.auditUser?.oid ?? null, email }).catch(() => null),
   ]);
   const data = [...explicitData, ...selfPaymentsData];
   res.status(200).json({
@@ -125,11 +129,15 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
     canAccessHr: isHrAllowed(permissions),
     canAccessCommissions,
     canAccessWorkPlan,
+    // CRM leads: same people as the Plan de trabajo (any commercial scope) - see commercialScope.ts.
+    canAccessCrm: canAccessWorkPlan,
     canAccessProspectos: isProspectosAllowed(permissions),
     canAccessCobranzaCommissions,
     canAccessPostventa: isPostventaAllowed(permissions),
     canAccessLogisticaReporte: isLogisticaReportAllowed(permissions),
     canAccessAdministracion: isAdministracionAllowed(permissions),
+    canAccessMedicosArgentina: isMedicosArgentinaAllowed(permissions),
+    canAccessAsistencia: isAsistenciaCompanyAllowed(permissions) || asistenciaManagerId !== null,
     // "Descuentos por años" - named-people allowlist only, not implied by isAdmin (see sensitiveActions.ts).
     canManagePricing: isSensitiveActionAllowed(email),
   });

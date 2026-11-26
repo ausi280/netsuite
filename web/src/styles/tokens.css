@@ -9,10 +9,13 @@
   --color-primary-text: #2c6fd6;
   --color-white: #ffffff;
   --color-black: #000000;
-  --color-neutral-900: #212529;
+  /* HR dashboard text color (was #212529) - every report now uses the HR report's ink. */
+  --color-neutral-900: #323232;
   --color-neutral-800: #323232;
   --color-neutral-200: #e5e5e6;
   --color-neutral-100: #f1f1f1;
+  /* HR dashboard control border (pills, toggles, inputs). Cards use --color-neutral-200. */
+  --color-border: #e2e2e4;
   /* Darkened from #6d7387, then again from #565c6e (still felt too light in practice despite
      clearing WCAG AA) - this value clears 7.7:1+ against every surface it's paired with. */
   --color-secondary: #454b5c;
@@ -35,10 +38,10 @@
   --color-danger: #bd3434;
   --color-danger-soft: rgba(214, 69, 69, 0.1);
 
-  /* Chart chrome - hairline grid/axis, one step off the chart surface (white) */
-  --chart-grid: #e1e0d9;
-  --chart-axis: #c3c2b7;
-  --chart-muted: #898781;
+  /* Chart chrome - matches the HR dashboard charts: #eee grid, cool gray ticks (HR --c-gray). */
+  --chart-grid: #eeeeee;
+  --chart-axis: #e2e2e4;
+  --chart-muted: #6d7387;
 
   /* Fixed status palette (never themed) - reserved for values that mean good/bad,
      never reused as a generic categorical series color. */
@@ -49,8 +52,11 @@
 
   --radius-md: 10px;
   --radius-lg: 14px;
+  /* HR dashboard buttons, toggles, chips and inputs are pills. */
+  --radius-pill: 20px;
 
-  --shadow-tile: 0 1px 3px rgba(33, 37, 41, 0.08), 0 8px 24px rgba(33, 37, 41, 0.04);
+  /* HR dashboard cards are flat (1px border, no elevation); a hairline keeps them off the gray page. */
+  --shadow-tile: 0 1px 2px rgba(50, 50, 50, 0.04);
   --shadow-tile-hover: 0 4px 8px rgba(33, 37, 41, 0.1), 0 16px 32px rgba(63, 140, 255, 0.12);
 
   --ease-fluent: cubic-bezier(0.16, 1, 0.3, 1);
@@ -60,4 +66,12 @@
 
   --font-display: 'Halyard Display', 'Helvetica Neue', Arial, sans-serif;
   --font-body: 'Halyard Display', 'Helvetica Neue', Arial, sans-serif;
+
+  /* HR dashboard type scale - shared by every report (see HrDashboard.module.css). */
+  --text-page-title: 22px; /* page h1, weight 500 */
+  --text-section-title: 21px; /* section h2, weight 500 */
+  --text-card-title: 19px; /* card title, weight 500 */
+  --text-kpi: 54px; /* big KPI number, weight 700, --color-primary */
+  --text-kpi-small: 38px;
+  --text-label: 11px; /* uppercase eyebrow / filter label, weight 500, letter-spacing .08em */
 }

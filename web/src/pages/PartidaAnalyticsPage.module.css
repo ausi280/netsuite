@@ -9,8 +9,9 @@
 
 .title {
   font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 600;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
   color: var(--color-neutral-900);
 }
 
@@ -25,71 +26,77 @@
 
 .tabs {
   display: flex;
-  gap: 4px;
-  background: var(--color-neutral-100);
-  border-radius: var(--radius-md);
-  padding: 4px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .tab {
-  border: none;
-  background: transparent;
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-white);
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  font-size: 13.5px;
+  font-weight: 500;
   font-family: var(--font-body);
   color: var(--color-secondary);
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent);
+  transition: background var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent),
+    border-color var(--duration-fast) var(--ease-fluent);
 }
 
 .tab:hover {
-  color: var(--color-neutral-900);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
-.tabActive {
-  background: var(--color-white);
-  color: var(--color-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-tile);
+.tabActive,
+.tabActive:hover {
+  background: var(--color-neutral-900);
+  border-color: var(--color-neutral-900);
+  color: var(--color-white);
 }
 
 .metricToggle {
   display: flex;
-  gap: 4px;
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
-  padding: 4px;
+  gap: 6px;
 }
 
 .metricButton {
-  border: none;
-  background: transparent;
-  padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 13px;
+  border: 1px solid var(--color-border);
+  background: var(--color-white);
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 500;
   font-family: var(--font-body);
   color: var(--color-secondary);
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent);
+  transition: background var(--duration-fast) var(--ease-fluent), color var(--duration-fast) var(--ease-fluent),
+    border-color var(--duration-fast) var(--ease-fluent);
 }
 
-.metricButtonActive {
-  background: var(--color-primary-soft);
+.metricButton:hover {
+  border-color: var(--color-primary);
   color: var(--color-primary);
-  font-weight: 600;
+}
+
+.metricButtonActive,
+.metricButtonActive:hover {
+  background: var(--color-neutral-900);
+  border-color: var(--color-neutral-900);
+  color: var(--color-white);
 }
 
 .currencyPanels {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .panelTitle {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
-  margin-bottom: 16px;
+  margin: 0 0 16px;
 }

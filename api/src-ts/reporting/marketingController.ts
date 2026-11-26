@@ -102,7 +102,7 @@ export async function getMarketingReportRoute(req: Request, res: Response): Prom
         ] as const)
       : ([
           getSalesByMonth(getLegacyDb(), range.dateFrom, range.dateTo),
-          getProspectoQualification(getLegacyDb(), range.dateFrom, range.dateTo),
+          getProspectoQualification(getLegacyDb(), range.dateFrom, range.dateTo, knex),
           getMarketingInputsBetween(knex, pais, range.dateFrom, range.dateTo),
         ] as const),
   );
@@ -160,7 +160,7 @@ async function loadLeadDetails(req: Request, res: Response): Promise<LeadDetailR
   const rows =
     pais === 'AR'
       ? await getArgentinaLeadDetails(knex, range.dateFrom, range.dateTo, marca)
-      : await getLeadDetails(getLegacyDb(), range.dateFrom, range.dateTo);
+      : await getLeadDetails(getLegacyDb(), range.dateFrom, range.dateTo, knex);
   return filterLeadDetails(rows, filters);
 }
 

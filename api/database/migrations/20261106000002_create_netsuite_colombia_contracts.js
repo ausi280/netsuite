@@ -14,7 +14,7 @@ exports.up = async function (knex) {
     table.string('isinactive').nullable();
     table.string('custrecord_nso_cc_marca_contrato_co').nullable().index(); // 11 Stem, 10 RedCord
     table.string('custrecord_nso_cc_subsidiary').nullable().index(); // 17 Cryoholdco Colombia, 18 RedCord de Colombia
-    table.string('custrecord_nso_cc_status').nullable(); // 1 Activo, 2 Vencido, 4 Renovado, 6 Inactivo
+    table.string('custrecord_nso_cc_status').nullable(); // 1 Activo, 2 Vencido, 4 Renovado, 6 Inactivo (considerado Abandono)
     table.string('custrecord_nso_cc_contract_number').nullable();
     table.string('custrecord_nso_cc_contracted_service').nullable();
     table.string('custrecord_nso_cc_holder_contract').nullable();

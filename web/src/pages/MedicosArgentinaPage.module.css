@@ -1,0 +1,248 @@
+/* HR report look (see HrDashboard.module.css and the shared tokens). */
+.root {
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.heading {
+  margin-bottom: 14px;
+}
+.title {
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
+}
+.subtitle {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--color-secondary);
+  max-width: 900px;
+  line-height: 1.55;
+}
+
+.tarifas {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.tarifa {
+  background: var(--color-primary-10);
+  color: var(--color-primary-text);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.tarifa strong {
+  font-weight: 700;
+}
+
+.filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fieldLabel {
+  font-size: var(--text-label);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+  color: var(--color-secondary);
+}
+.input {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 8px 14px;
+  background: var(--color-white);
+  color: var(--color-neutral-900);
+  font-size: 13px;
+  min-width: 160px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+.exportButton {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-white);
+  color: var(--color-neutral-900);
+  font-weight: 500;
+  font-size: 13px;
+  padding: 9px 20px;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-fluent);
+}
+.exportButton:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.exportButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.error {
+  color: var(--color-danger);
+  font-size: 13px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.kpi {
+  background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.kpiValue {
+  font-size: var(--text-kpi-small);
+  font-weight: 700;
+  color: var(--color-primary);
+  line-height: 1;
+}
+.kpiLabel {
+  font-size: 12.5px;
+  color: var(--color-secondary);
+}
+
+.fetching {
+  opacity: 0.6;
+  transition: opacity var(--duration-fast) var(--ease-fluent);
+}
+
+.month {
+  margin-top: 30px;
+}
+.monthHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.monthTitle {
+  font-size: var(--text-section-title);
+  font-weight: 500;
+}
+.monthMeta {
+  font-size: 13px;
+  color: var(--color-secondary);
+}
+.monthMeta strong {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.card {
+  background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+  padding: 8px 12px;
+}
+.tableScroll {
+  overflow-x: auto;
+}
+.table,
+.subTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table th,
+.subTable th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--color-secondary);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-neutral-200);
+  white-space: nowrap;
+}
+.table td,
+.subTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-neutral-100);
+  white-space: nowrap;
+}
+.num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.medicoRow {
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-fluent);
+}
+.medicoRow:hover {
+  background: var(--color-primary-soft);
+}
+.chevronCell {
+  width: 24px;
+  color: var(--color-secondary);
+}
+.chevron {
+  display: inline-block;
+  font-size: 16px;
+  transition: transform var(--duration-fast) var(--ease-fluent);
+}
+.chevronOpen {
+  transform: rotate(90deg);
+}
+.strong {
+  font-weight: 500;
+}
+.total {
+  font-weight: 700;
+  color: var(--color-neutral-900);
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.missing {
+  color: var(--color-danger);
+  font-size: 12px;
+}
+.badge {
+  display: inline-block;
+  min-width: 26px;
+  text-align: center;
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--color-primary-10);
+  color: var(--color-primary-text);
+}
+.badgeTop {
+  background: var(--color-primary);
+  color: var(--color-white);
+}
+.detailRow td {
+  background: var(--color-neutral-100);
+}
+.subTable {
+  margin: 4px 0 8px;
+  background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-md);
+}

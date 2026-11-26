@@ -3,12 +3,14 @@ import { LoadingState } from '../components/common/LoadingState';
 import { ErrorState } from '../components/common/ErrorState';
 import { EmptyState } from '../components/common/EmptyState';
 import { UserPermissionCard } from '../components/admin/UserPermissionCard';
-import { useAdminUsers } from '../hooks/useAdminUsers';
+import { useAdminUsers, usePeopleforceManagers } from '../hooks/useAdminUsers';
 import styles from './AdminUsersPage.module.css';
 
 /** Admin-only screen (backend 403s anyone else) - one card per user who has ever logged in, edited and saved independently. */
 export function AdminUsersPage() {
   const { data: users, isLoading, isError, error, refetch } = useAdminUsers();
+  // Loaded once for every card's "jefe en PeopleForce" picker.
+  const { data: managers } = usePeopleforceManagers();
 
   return (
     <AppShell breadcrumbs={[{ label: 'Reportes', to: '/' }, { label: 'Administrar usuarios' }]}>
@@ -29,7 +31,7 @@ export function AdminUsersPage() {
         users.length > 0 ? (
           <div className={styles.list}>
             {users.map((user) => (
-              <UserPermissionCard key={user.oid} user={user} />
+              <UserPermissionCard key={user.oid} user={user} managers={managers ?? []} />
             ))}
           </div>
         ) : (

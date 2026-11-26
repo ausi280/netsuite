@@ -5,9 +5,10 @@
 }
 
 .sectionTitle {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-section-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
+  margin: 0 0 4px;
 }
 
 .list {
@@ -20,9 +21,10 @@
 
 .card {
   background: var(--color-white);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 16px;
+  padding: 20px 22px;
 }
 
 .cardHeader {
@@ -35,7 +37,7 @@
 
 .cardDate {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-neutral-900);
 }
 
@@ -45,30 +47,28 @@
 }
 
 .typeTag {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--color-primary-text);
-  background: var(--color-primary-soft);
-  border-radius: 999px;
-  padding: 2px 8px;
+  background: var(--color-primary-10);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
 }
 
 .cardTitle {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-neutral-900);
   margin-bottom: 4px;
 }
 
 .urgentBadge {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--status-critical);
   background: color-mix(in srgb, var(--status-critical) 12%, transparent);
-  border-radius: 999px;
-  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
 }
 
 .cardBody {

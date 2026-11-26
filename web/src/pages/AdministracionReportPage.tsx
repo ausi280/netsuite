@@ -16,7 +16,7 @@ import pageStyles from './AdministracionReportPage.module.css';
 const COUNTRY_ORDER = ['México', 'Argentina', 'Perú', 'Colombia', 'Brasil'];
 
 /** Report order of statuses; any other label NetSuite returns goes after these, alphabetically. */
-const STATUS_ORDER = ['Activo', 'Almacenado', 'Seguridad total', 'Suspendido', 'Cancelado', 'Vencido', 'Renovado', 'Inactivo', 'Encerrado', 'Baja', 'Disposición', 'Retirado del tanque', 'Sin estatus'];
+const STATUS_ORDER = ['Activo', 'Almacenado', 'Seguridad total', 'Suspendido', 'Cancelado', 'Vencido', 'Renovado', 'Abandono', 'Encerrado', 'Baja', 'Disposición', 'Retirado del tanque', 'Sin estatus'];
 // Fixed color per status (never by rank), from the same categorical palette as the HR charts.
 const STATUS_PALETTE = [
   'var(--color-primary)',
@@ -590,7 +590,7 @@ export function AdministracionReportPage() {
             El estatus de cada servicio es el actual en NetSuite (no guarda historial); un rango de fechas solo filtra por fecha de proceso. Brasil
             (CordVida, CordCell) aún no está en NetSuite: sus cifras vienen del archivo de contratos que enviaron las marcas, un contrato por muestra
             (Coleta SCUP = Sangre, Coleta TRT = Tejido); un contrato cancelado después de la fecha "Hasta" cuenta como Activo. Colombia (Stem, RedCord) usa sus propios estatus (Vencido, Renovado,
-            Inactivo) y el rango filtra por la fecha de inicio del servicio.
+            Abandono = "Inactivo" en NetSuite) y el rango filtra por la fecha de inicio del servicio.
           </p>
         </div>
       ) : null}

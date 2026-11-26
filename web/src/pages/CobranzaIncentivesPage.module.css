@@ -2,7 +2,7 @@
   margin: 0 0 16px;
   padding: 10px 14px;
   border-radius: var(--radius-lg);
-  background: var(--color-primary-soft);
+  background: var(--color-primary-10);
   color: var(--color-primary-text);
   font-size: 13px;
 }

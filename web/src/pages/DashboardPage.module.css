@@ -3,11 +3,14 @@
 }
 
 .title {
-  font-size: 26px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
   margin-bottom: 6px;
 }
 
 .subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-secondary);
 }

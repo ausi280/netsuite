@@ -3,23 +3,28 @@
 }
 
 .title {
-  font-size: 24px;
+  font-size: var(--text-page-title);
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--color-neutral-900);
 }
 
 .subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-secondary);
   margin-top: 4px;
 }
 
 .section {
-  margin-bottom: 32px;
+  margin-bottom: 30px;
 }
 
 .sectionTitle {
-  font-size: 16px;
+  font-size: var(--text-section-title);
   font-family: var(--font-display);
-  margin-bottom: 14px;
+  font-weight: 500;
+  color: var(--color-neutral-900);
+  margin: 0 0 14px;
 }
 
 .levelGrid {
@@ -30,14 +35,15 @@
 
 .levelCard {
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 18px 20px;
+  padding: 20px 22px;
 }
 
 .levelName {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
   margin-bottom: 12px;
 }
@@ -71,20 +77,19 @@
 .tierTable th,
 .employeeTable th {
   text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 500;
   color: var(--color-secondary);
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--color-neutral-100);
+  background: var(--color-white);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-neutral-200);
+  white-space: nowrap;
 }
 
 .tierTable td,
 .employeeTable td {
-  padding: 6px 8px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--color-neutral-100);
-  color: var(--color-neutral-800);
+  color: var(--color-neutral-900);
   vertical-align: middle;
 }
 
@@ -98,9 +103,11 @@
 .inlineInput {
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-white);
+  color: var(--color-neutral-900);
   font-size: 13px;
 }
 
@@ -112,7 +119,7 @@
 .linkButton {
   background: none;
   border: none;
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -133,6 +140,7 @@
   border: none;
   color: var(--color-secondary);
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   padding: 0;
 }
@@ -146,6 +154,7 @@
   border: none;
   color: var(--color-danger);
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   padding: 0;
 }
@@ -167,9 +176,11 @@
 }
 
 .textInput {
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-200);
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-white);
+  color: var(--color-neutral-900);
   font-size: 13px;
   min-width: 100px;
 }
@@ -180,18 +191,18 @@
 }
 
 .primaryButton {
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
+  padding: 9px 20px;
+  border-radius: var(--radius-pill);
   border: none;
   background: var(--color-primary);
   color: var(--color-white);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-fluent);
 }
 
-.primaryButton:hover {
+.primaryButton:hover:not(:disabled) {
   background: var(--color-primary-hover);
 }
 
@@ -224,6 +235,7 @@
 
 .employeeTable {
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
   padding: 4px 12px;

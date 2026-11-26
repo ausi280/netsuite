@@ -1,8 +1,9 @@
 .card {
   background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-tile);
-  padding: 20px 24px;
+  padding: 20px 22px;
 }
 
 .header {
@@ -16,8 +17,8 @@
 
 .name {
   font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-card-title);
+  font-weight: 500;
   color: var(--color-neutral-900);
 }
 
@@ -65,10 +66,10 @@
 }
 
 .sectionTitle {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-label);
+  font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
   color: var(--color-secondary);
   margin-bottom: 10px;
 }
@@ -84,7 +85,7 @@
   align-items: center;
   gap: 8px;
   font-size: 14px;
-  color: var(--color-neutral-800);
+  color: var(--color-neutral-900);
   cursor: pointer;
 }
 
@@ -101,10 +102,10 @@
   background: var(--color-primary);
   color: var(--color-white);
   border: none;
-  border-radius: var(--radius-md);
-  padding: 8px 20px;
+  border-radius: var(--radius-pill);
+  padding: 9px 20px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-body);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-fluent);
@@ -127,4 +128,27 @@
 .errorNote {
   font-size: 13px;
   color: var(--color-danger);
+}
+
+.bossRow {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bossSelect {
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-white);
+  color: var(--color-neutral-900);
+  font: inherit;
+  font-size: 13px;
+}
+
+.bossHint {
+  font-size: 12px;
+  color: var(--color-secondary);
 }
