@@ -32,6 +32,7 @@ export type SyncEntityName =
   | 'peopleforceEmployee'
   | 'peopleforceLeaveRequest'
   | 'paymentInvoiceLink'
+  | 'fcellsInvoiceLine'
   | 'lead'
   | 'currency'
   | 'domiciliacion';
@@ -83,6 +84,7 @@ export interface ErpSyncConfig {
   PEOPLEFORCE_EMPLOYEE: EntitySyncConfig;
   PEOPLEFORCE_LEAVE_REQUEST: EntitySyncConfig;
   PAYMENT_INVOICE_LINK: EntitySyncConfig;
+  FCELLS_INVOICE_LINE: EntitySyncConfig;
   LEAD: EntitySyncConfig;
   CURRENCY: EntitySyncConfig;
   DOMICILIACION: EntitySyncConfig;

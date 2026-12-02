@@ -29,6 +29,7 @@ const VALID_ENTITY_KEYS = new Set<string>([
   'logistica_reporte',
   'administracion',
   'medicos_argentina',
+  'comisiones_areas',
   'asistencia',
   'crm_all',
 ]);

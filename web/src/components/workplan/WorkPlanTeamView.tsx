@@ -67,7 +67,7 @@ export function WorkPlanTeamView({ month, year, onPick }: { month: number; year:
             <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} /> Solo por aprobar
           </label>
           <button type="button" className={pageStyles.secondaryButton} onClick={handleExport} disabled={exporting}>
-            {exporting ? 'Generando...' : '⬇ Excel'}
+            {exporting ? 'Generando...' : 'Excel'}
           </button>
         </div>
       </div>

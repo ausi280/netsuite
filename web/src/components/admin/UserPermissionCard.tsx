@@ -183,6 +183,14 @@ export function UserPermissionCard({ user, managers }: UserPermissionCardProps) 
             <label className={styles.checkItem}>
               <input
                 type="checkbox"
+                checked={entities.includes('comisiones_areas')}
+                onChange={() => setEntities((prev) => toggle(prev, 'comisiones_areas'))}
+              />
+              Comisiones por área (Post Venta, Call Center: indicadores y $ ganado)
+            </label>
+            <label className={styles.checkItem}>
+              <input
+                type="checkbox"
                 checked={entities.includes('asistencia')}
                 onChange={() => setEntities((prev) => toggle(prev, 'asistencia'))}
               />

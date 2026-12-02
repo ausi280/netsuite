@@ -73,11 +73,17 @@ export function CrmCalendarPage() {
           <p className={headStyles.subtitle}>Tareas de seguimiento de los prospectos y el plan de trabajo (visitas médicas, eventos, cursos) en una sola vista.</p>
         </div>
         <div className={headStyles.actions}>
+          <Link to="/crm/dashboard" className={headStyles.actionButton}>
+            Dashboard
+          </Link>
           <Link to="/crm/tareas" className={headStyles.actionButton}>
-            📋 Tareas
+            Tareas
           </Link>
           <Link to="/crm/leads" className={headStyles.actionButton}>
-            👥 Prospectos
+            Prospectos
+          </Link>
+          <Link to="/crm/metas" className={headStyles.actionButton}>
+            Metas
           </Link>
         </div>
       </div>

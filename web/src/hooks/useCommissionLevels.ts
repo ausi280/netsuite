@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   deleteCommissionTier,
+  setCommissionTierMeta,
   fetchCommissionTiers,
   fetchEmployeeLevels,
   updateEmployeeLevel,
@@ -75,6 +76,23 @@ export function useDeleteCommissionTier() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['commissionTiers'] });
+    },
+  });
+}
+
+/** Marks a tier as its nivel's meta. The venta meta of Metas / Plan de trabajo comes from it, so those refresh too. */
+export function useSetCommissionTierMeta() {
+  const { getAccessToken } = useApiToken();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, esMeta }: { id: number; esMeta: boolean }) => {
+      const token = await getAccessToken();
+      await setCommissionTierMeta(token, id, esMeta);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['commissionTiers'] });
+      queryClient.invalidateQueries({ queryKey: ['work-plan'] });
     },
   });
 }

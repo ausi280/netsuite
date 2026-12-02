@@ -5,6 +5,7 @@ import { ErrorState } from '../components/common/ErrorState';
 import {
   useCommissionTiers,
   useDeleteCommissionTier,
+  useSetCommissionTierMeta,
   useEmployeeLevels,
   useUpdateEmployeeLevel,
   useUpsertCommissionTier,
@@ -29,6 +30,7 @@ function TierRow({ tier, onDeleted }: { tier: CommissionLevelTier; onDeleted: ()
   });
   const upsert = useUpsertCommissionTier();
   const remove = useDeleteCommissionTier();
+  const setMeta = useSetCommissionTierMeta();
 
   function handleSave() {
     upsert.mutate(
@@ -62,6 +64,7 @@ function TierRow({ tier, onDeleted }: { tier: CommissionLevelTier; onDeleted: ()
             onChange={(event) => setForm((prev) => ({ ...prev, percentage: event.target.value }))}
           />
         </td>
+        <td>{tier.es_meta ? 'Meta' : ''}</td>
         <td className={styles.actionsCell}>
           <button type="button" className={styles.linkButton} onClick={handleSave} disabled={upsert.isPending}>
             {upsert.isPending ? 'Guardando...' : 'Guardar'}
@@ -75,9 +78,21 @@ function TierRow({ tier, onDeleted }: { tier: CommissionLevelTier; onDeleted: ()
   }
 
   return (
-    <tr>
+    <tr className={tier.es_meta ? styles.metaRow : undefined}>
       <td>{tier.min_amount}</td>
       <td>{tier.percentage}%</td>
+      <td>
+        <input
+          type="radio"
+          className={styles.metaRadio}
+          name={`meta-${tier.nivel}`}
+          checked={tier.es_meta}
+          disabled={setMeta.isPending}
+          onChange={() => setMeta.mutate({ id: tier.id, esMeta: true })}
+          title={tier.es_meta ? 'Meta mensual de venta de este nivel' : 'Marcar como meta mensual de venta de este nivel'}
+          aria-label={`Meta del nivel ${tier.nivel}: ${tier.min_amount}`}
+        />
+      </td>
       <td className={styles.actionsCell}>
         <button type="button" className={styles.linkButton} onClick={() => setIsEditing(true)}>
           Editar
@@ -131,6 +146,7 @@ function AddTierForm({ nivel, onAdded }: { nivel: string; onAdded: () => void })
           onChange={(event) => setPercentage(event.target.value)}
         />
       </td>
+      <td />
       <td className={styles.actionsCell}>
         <button type="button" className={styles.linkButton} onClick={handleSubmit} disabled={upsert.isPending || minAmount === '' || percentage === ''}>
           {upsert.isPending ? 'Agregando...' : '+ Agregar tier'}
@@ -194,14 +210,21 @@ function NewLevelForm() {
 function EmployeeLevelRow({ employee }: { employee: EmployeeLevel }) {
   const [nivelContratos, setNivelContratos] = useState(employee.nivel_contratos ?? '');
   const [nivelOtrosContratos, setNivelOtrosContratos] = useState(employee.nivel_otros_contratos ?? '');
+  const [nivelFcells, setNivelFcells] = useState(employee.nivel_fcells ?? '');
   const mutation = useUpdateEmployeeLevel();
   const isDirty =
-    nivelContratos.trim() !== (employee.nivel_contratos ?? '') || nivelOtrosContratos.trim() !== (employee.nivel_otros_contratos ?? '');
+    nivelContratos.trim() !== (employee.nivel_contratos ?? '') ||
+    nivelOtrosContratos.trim() !== (employee.nivel_otros_contratos ?? '') ||
+    nivelFcells.trim() !== (employee.nivel_fcells ?? '');
 
   function handleSave() {
     mutation.mutate({
       employeeId: employee.netsuite_id,
-      input: { nivel_contratos: nivelContratos.trim() || null, nivel_otros_contratos: nivelOtrosContratos.trim() || null },
+      input: {
+        nivel_contratos: nivelContratos.trim() || null,
+        nivel_otros_contratos: nivelOtrosContratos.trim() || null,
+        nivel_fcells: nivelFcells.trim() || null,
+      },
     });
   }
 
@@ -224,6 +247,15 @@ function EmployeeLevelRow({ employee }: { employee: EmployeeLevel }) {
           type="text"
           value={nivelOtrosContratos}
           onChange={(event) => setNivelOtrosContratos(event.target.value)}
+          placeholder="—"
+        />
+      </td>
+      <td>
+        <input
+          className={styles.inlineInput}
+          type="text"
+          value={nivelFcells}
+          onChange={(event) => setNivelFcells(event.target.value)}
           placeholder="—"
         />
       </td>
@@ -281,7 +313,7 @@ export function CommissionLevelsPage() {
         <h1 className={styles.title}>Niveles de comisión</h1>
         <p className={styles.subtitle}>
           Configura el porcentaje de comisión por nivel y monto de venta, y asigna a cada vendedor un nivel de
-          Contratos y un nivel de Otros Contratos - son independientes, sus ventas no se suman entre sí.
+          Contratos, uno de Otros Contratos y uno de Fcells - son independientes, sus ventas no se suman entre sí.
         </p>
       </div>
 
@@ -301,6 +333,7 @@ export function CommissionLevelsPage() {
                     <tr>
                       <th>Monto mínimo</th>
                       <th>% Comisión</th>
+                      <th>Meta</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -311,6 +344,11 @@ export function CommissionLevelsPage() {
                     <AddTierForm nivel={nivel} onAdded={() => {}} />
                   </tbody>
                 </table>
+                <p className={styles.metaHint}>
+                  {nivelTiers.some((t) => t.es_meta)
+                    ? `Meta mensual de venta: ${nivelTiers.find((t) => t.es_meta)!.min_amount.toLocaleString('es-MX')} sin IVA (Metas del equipo y Plan de trabajo).`
+                    : 'Sin meta marcada: Metas del equipo usa el primer escalón.'}
+                </p>
               </div>
             ))}
             <div className={styles.levelCard}>
@@ -352,6 +390,7 @@ export function CommissionLevelsPage() {
                   <th>Email</th>
                   <th>Nivel Contratos</th>
                   <th>Nivel Otros Contratos</th>
+                  <th>Nivel Fcells</th>
                   <th></th>
                 </tr>
               </thead>

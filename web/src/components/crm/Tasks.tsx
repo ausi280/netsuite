@@ -137,7 +137,7 @@ export function FinishTaskModal({ task, onClose }: { task: CrmTask; onClose: () 
       <p style={{ marginTop: 0 }}>
         <b>{task.tipo}</b> · {task.folio} · {task.lead_nombre}
       </p>
-      {task.nota ? <div className={styles.tnote}>📝 {task.nota}</div> : null}
+      {task.nota ? <div className={styles.tnote}>{task.nota}</div> : null}
       <div className={styles.grid} style={{ marginTop: 10 }}>
         <label className={pageStyles.field}>
           <span className={pageStyles.label}>
@@ -201,7 +201,7 @@ export function TaskList({ tasks, showLead = true, showOwner = false, empty = 'S
               {t.asignada_por_nombre ? ` · agendó ${t.asignada_por_nombre}` : ''}
               {t.resultado ? ` · ${t.resultado}` : ''}
             </div>
-            {t.nota ? <div className={styles.tnote}>📝 {t.nota}</div> : null}
+            {t.nota ? <div className={styles.tnote}>{t.nota}</div> : null}
             {t.comentario ? <div className={`${styles.tnote} ${styles.tnoteDone}`}>✔ {t.comentario}</div> : null}
           </div>
         </div>

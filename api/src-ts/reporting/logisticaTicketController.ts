@@ -24,6 +24,8 @@ const FIELD_LABELS: Record<string, string> = {
   id_cliente: 'Id Cliente',
   // NetSuite contract picked in the Recolección contract search (logisticaContractSearch.ts).
   contrato_netsuite: 'Contrato NetSuite',
+  // Recolección: the requester sends the sample themselves (no contact/hospital fields then).
+  envio_yo_mismo: 'Envío yo mismo',
   zona: 'Zona',
   // Known address picked in the form (web/src/config/logisticaDirecciones.ts), e.g. "Ingenes / Toluca".
   remitente_sede: 'Remitente - Sede',
@@ -41,6 +43,8 @@ const FIELD_LABELS: Record<string, string> = {
   horario_recoleccion: 'Horario de recolección',
   cantidad: 'Cantidad',
   tipo_kit: 'Tipo de kit',
+  // Kit para stock: one "<cantidad> x <tipo>" line per kit type.
+  kits: 'Kits',
   domicilio_entrega: 'Domicilio de entrega',
   tubos_extra: 'Tubos extra',
   formulario: 'Formulario',
@@ -270,10 +274,16 @@ export async function createLogisticaTicketRoute(req: Request, res: Response): P
   const requesterName = req.auditUser?.name ?? '';
   const requesterEmail = req.auditUser?.username ?? '';
   const asunto = `${tipoSolicitud} - Logística`;
+  // The contract in the title so Logística sees it in the ticket list: "<NetSuite name> / <folio
+  // anterior>" when one was picked in the contract search (Id Cliente = its old folio), else
+  // whichever of the two was given. Uses " / " - titleSegments splits the title on " - ".
+  const contratoNetsuite = fieldValue(campos, 'contrato_netsuite');
+  const contratoTitulo =
+    idCliente && contratoNetsuite && idCliente !== contratoNetsuite ? `${contratoNetsuite} / ${idCliente}` : contratoNetsuite || idCliente;
 
   const data: Record<string, unknown> = {
     // Zona only on the request types that ask for it (Kit para stock / Material / Regalos).
-    title: `${requesterName || 'Solicitud'} - ${marca} - ${tipoSolicitud}${zona ? ` - ${zona}` : ''} - Solicitud de Logística`,
+    title: `${requesterName || 'Solicitud'} - ${marca} - ${tipoSolicitud}${zona ? ` - ${zona}` : ''}${contratoTitulo ? ` - ${contratoTitulo}` : ''} - Solicitud de Logística`,
     group,
     customer: {
       firstname: requesterName,

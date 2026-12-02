@@ -18,7 +18,7 @@ import { applySubsidiaryRestriction } from './reportingRepository';
 
 const PLANS = 'sales_work_plans';
 const ACTIVITIES = 'sales_work_plan_activities';
-const IVA_RATE = 1.16;
+export const IVA_RATE = 1.16;
 
 export const ACTIVITY_TYPES = ['Visita médica', 'Evento', 'Curso psicoprofiláctico', 'Plática doulas', 'Capacitación enfermería'] as const;
 export const VISIT_TYPE = 'Visita médica';
@@ -65,9 +65,9 @@ export interface PlanApproval {
 export interface VentaObjetivos {
   nivel_contratos: string | null;
   nivel_otros_contratos: string | null;
-  /** First tier of nivel_contratos x IVA - null when no nivel or that nivel has no tiers. */
+  /** The meta tier of nivel_contratos (es_meta; first tier if none is marked), without IVA - null when no nivel or that nivel has no tiers. */
   core: number | null;
-  /** First tier of nivel_otros_contratos x IVA. */
+  /** Same for nivel_otros_contratos. */
   genetica: number | null;
 }
 
@@ -79,6 +79,8 @@ export interface WorkPlan {
   year: number;
   month: number;
   puesto: string | null;
+  /** "Objetivo del mes": free title the gerencia sets for the month. */
+  titulo: string | null;
   objetivos: string[];
   venta: VentaObjetivos;
   aprobacion: PlanApproval | null;
@@ -104,6 +106,29 @@ export function personName(entityid: string | null): string {
     .split(/\s+/)
     .map((word, i) => (i > 0 && ['de', 'del', 'la', 'las', 'los', 'y'].includes(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(' ');
+}
+
+/**
+ * sales_work_plans.objetivos holds the gerencia's header: a JSON array of objetivos (older plans) or
+ * { titulo, objetivos } once an "Objetivo del mes" title was set - no schema change needed.
+ */
+function parseHeader(value: string | null): { titulo: string | null; objetivos: string[] } {
+  if (!value) return { titulo: null, objetivos: [] };
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const titulo = typeof parsed.titulo === 'string' && parsed.titulo.trim() ? parsed.titulo.trim() : null;
+      const objetivos = Array.isArray(parsed.objetivos) ? parsed.objetivos.filter((v: unknown): v is string => typeof v === 'string') : [];
+      return { titulo, objetivos };
+    }
+  } catch {
+    // not JSON - parseJsonList returns []
+  }
+  return { titulo: null, objetivos: parseJsonList(value) };
+}
+
+function serializeHeader(titulo: string | null, objetivos: string[]): string {
+  return titulo ? JSON.stringify({ titulo, objetivos }) : JSON.stringify(objetivos);
 }
 
 function parseJsonList(value: string | null): string[] {
@@ -181,14 +206,18 @@ export async function getVentaObjetivos(db: Knex, vendedorId: string): Promise<V
     >,
     getAllLevelTiers(db),
   ]);
-  const firstTier = (nivel: string | null): number | null => {
+  // The tier marked as meta in Niveles de comisión; until one is marked, the nivel's first tier.
+  const metaTier = (nivel: string | null): number | null => {
     if (!nivel) return null;
-    const mins = tiers.filter((t) => t.nivel === nivel).map((t) => t.min_amount);
-    return mins.length > 0 ? Math.round(Math.min(...mins) * IVA_RATE * 100) / 100 : null;
+    const own = tiers.filter((t) => t.nivel === nivel);
+    if (own.length === 0) return null;
+    const amount = own.find((t) => t.es_meta)?.min_amount ?? Math.min(...own.map((t) => t.min_amount));
+    // Without IVA (the tier amount as configured) - the real venta is compared sin IVA too.
+    return Math.round(amount * 100) / 100;
   };
   const nivelContratos = details?.nivel_contratos ?? null;
   const nivelOtros = details?.nivel_otros_contratos ?? null;
-  return { nivel_contratos: nivelContratos, nivel_otros_contratos: nivelOtros, core: firstTier(nivelContratos), genetica: firstTier(nivelOtros) };
+  return { nivel_contratos: nivelContratos, nivel_otros_contratos: nivelOtros, core: metaTier(nivelContratos), genetica: metaTier(nivelOtros) };
 }
 
 // fecha is selected separately (see activitiesQuery).
@@ -292,7 +321,7 @@ export async function getWorkPlan(db: Knex, vendedorId: string, year: number, mo
     year,
     month,
     puesto,
-    objetivos: parseJsonList(plan?.objetivos ?? null),
+    ...parseHeader(plan?.objetivos ?? null),
     venta,
     aprobacion: plan?.aprobado_at ? { por: plan.aprobado_por, nombre: plan.aprobado_por_nombre, at: plan.aprobado_at } : null,
     cambios_desde_aprobacion: Number(plan?.cambios_desde_aprobacion ?? 0),
@@ -312,10 +341,16 @@ export async function saveWorkPlanHeader(
   vendedorId: string,
   year: number,
   month: number,
-  input: { puesto: string | null; objetivos: string[] },
+  input: { puesto: string | null; objetivos: string[]; titulo?: string | null },
 ): Promise<void> {
   const planId = await ensurePlan(db, vendedorId, year, month);
-  await db(PLANS).where('id', planId).update({ puesto: input.puesto, objetivos: JSON.stringify(input.objetivos), updated_at: new Date() });
+  // titulo omitted (older client) keeps the one already set.
+  let titulo = input.titulo;
+  if (titulo === undefined) {
+    const row = (await db(PLANS).where('id', planId).select('objetivos').first()) as { objetivos: string | null } | undefined;
+    titulo = parseHeader(row?.objetivos ?? null).titulo;
+  }
+  await db(PLANS).where('id', planId).update({ puesto: input.puesto, objetivos: serializeHeader(titulo, input.objetivos), updated_at: new Date() });
 }
 
 function activityValues(input: WorkPlanActivityInput) {
@@ -429,7 +464,9 @@ export async function cloneWorkPlan(
     const target = (await trx(PLANS).where('id', targetId).select('puesto', 'objetivos').first()) as { puesto: string | null; objetivos: string | null };
     const header: Record<string, unknown> = {};
     if (!target.puesto && source.puesto) header.puesto = source.puesto;
-    if (parseJsonList(target.objetivos).length === 0 && parseJsonList(source.objetivos).length > 0) header.objetivos = source.objetivos;
+    const t = parseHeader(target.objetivos);
+    const src = parseHeader(source.objetivos);
+    if (t.objetivos.length === 0 && !t.titulo && (src.objetivos.length > 0 || src.titulo)) header.objetivos = source.objetivos;
     if (Object.keys(header).length > 0) await trx(PLANS).where('id', targetId).update({ ...header, updated_at: new Date() });
 
     // Copied as a fresh plan: all planeada again (status columns take their defaults), whatever

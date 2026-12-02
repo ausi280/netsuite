@@ -6,7 +6,8 @@ import type { Knex } from 'knex';
  *
  * Storage ("Core") counts Sangre (Blood) and Tejido (Tissue) servicios per servicio status - Activo,
  * Almacenado, Seguridad total, Suspendido, Cancelado, Disposición each reported on its own, never
- * summed into one total (per explicit instruction). Servicio status is NetSuite's CURRENT one - NetSuite keeps no status history - so a
+ * summed into one total (per explicit instruction). Servicio status is NetSuite's CURRENT one - NetSuite keeps no status history,
+ * except Argentina, whose own Suspendido/Cancelado history puts a later change back to its status at the cutoff - so a
  * date range only narrows by date: servicios processed (custrecord_cryo_fecha_procesoserv, falling
  * back to the record's creation date) between the range's start (none = since the beginning) and end.
  *
@@ -51,9 +52,14 @@ const CO_TIPO_SANGRE = '1';
 const CO_TIPO_TEJIDO = '2';
 const COLOMBIA_STATUS_LABELS: Record<string, string> = { '1': 'Activo', '2': 'Vencido', '3': 'Renovado', '5': 'Abandono', '6': 'Cancelado' };
 
-/** Mexico brands - the only NetSuite contracts with a cancellation date (custrecord_cryo_mx_fechacancelacion),
- * so the only NetSuite brands whose abandonos can be counted. Same three as the legacy CW_ChrunRate_Obtener. */
+/** Mexico brands - the only NetSuite contracts with a cancellation date (custrecord_cryo_mx_fechacancelacion).
+ * Same three as the legacy CW_ChrunRate_Obtener. */
 const CHURN_SUBSIDIARIAS = ['5', '7', '8'];
+
+/** Argentina (Biocells): NetSuite has no cancellation date, but the brand's own status history
+ * (argentina_contract_status_changes, loaded by scripts/importArgentinaStatusChanges.js) dates every
+ * Suspendido / Cancelado, matched by custrecord_cryo_contratosistemaanterior = CNTCOD. */
+const ARGENTINA_SUBSIDIARIA = '20';
 
 const FCELLS_SUBSIDIARIA = '12';
 const COUNTRY_BY_SUBSIDIARIA: Record<string, string> = {
@@ -80,6 +86,7 @@ export const SERVICIO_STATUS_LABELS: Record<string, string> = {
   '13': 'Retirado del tanque',
   '14': 'Almacenado',
 };
+const STATUS_ACTIVO = '1';
 const STATUS_DISPOSICION = '11';
 const STATUS_CANCELADO = '7';
 const STATUS_SUSPENDIDO = '8';
@@ -118,6 +125,8 @@ export interface BrandStorage extends BrandConfig {
 }
 
 export interface FcellsCount {
+  /** The empresa it belongs to (for the page's Empresa filter). */
+  subsidiaria: string;
   country: string;
   category: FcellsCategory;
   status: string;
@@ -125,6 +134,7 @@ export interface FcellsCount {
 }
 
 export interface PlacentaCount {
+  subsidiaria: string;
   country: string;
   status: string;
   n: number;
@@ -150,16 +160,52 @@ const NO_START = '1900-01-01';
 export async function getStorageReport(db: Knex, from: string | null, cutoff: string): Promise<StorageReport> {
   const start = from ?? NO_START;
   const subs = Object.keys(COUNTRY_BY_SUBSIDIARIA);
+  // Argentina: a servicio Cancelado / Suspendido whose contract changed status after the cutoff was
+  // still in its earlier status then: Suspendido if suspended by the cutoff, else Activo - like Brazil.
+  // Everything else (and Argentina without a dated change) keeps NetSuite's current status.
   const servicioRows: Array<{ sub: string; tipo: string; est: string | null; n: number }> = await db.raw(
-    `SELECT C.custrecord_cryo_subsidiariacontrato AS sub, S.custrecord_cryo_tipodeserv AS tipo, S.custrecord_cryo_estatusservicio AS est, COUNT(*) AS n
-     FROM netsuite_services S
-     JOIN netsuite_contracts C ON C.netsuite_id = S.custrecord_cryo_idcontrato
-     WHERE ISNULL(S.isinactive, 'F') <> 'T'
-       AND S.custrecord_cryo_tipodeserv IN (?, ?, ?, ?, ?, ?)
-       AND C.custrecord_cryo_subsidiariacontrato IN (${subs.map(() => '?').join(', ')})
-       AND ${SERVICIO_DATE_SQL} BETWEEN ? AND ?
-     GROUP BY C.custrecord_cryo_subsidiariacontrato, S.custrecord_cryo_tipodeserv, S.custrecord_cryo_estatusservicio`,
-    [TIPO_SANGRE, TIPO_TEJIDO, TIPO_FIBROBLASTOS, TIPO_MESENQUIMAL_LOCAL, TIPO_MESENQUIMAL_SISTEMICA, TIPO_PLACENTA, ...subs, start, cutoff],
+    `WITH AR AS (
+       SELECT cntcod, MAX(CASE WHEN estado = 'Cancelado' THEN fecha END) AS cancel_fecha, MAX(CASE WHEN estado = 'Suspendido' THEN fecha END) AS susp_fecha
+       FROM argentina_contract_status_changes
+       GROUP BY cntcod
+     ), X AS (
+       SELECT C.custrecord_cryo_subsidiariacontrato AS sub, S.custrecord_cryo_tipodeserv AS tipo,
+              CASE
+                WHEN S.custrecord_cryo_estatusservicio = ? AND AR.cancel_fecha > ? THEN CASE WHEN AR.susp_fecha <= ? THEN ? ELSE ? END
+                WHEN S.custrecord_cryo_estatusservicio = ? AND AR.susp_fecha > ? THEN ?
+                ELSE S.custrecord_cryo_estatusservicio
+              END AS est
+       FROM netsuite_services S
+       JOIN netsuite_contracts C ON C.netsuite_id = S.custrecord_cryo_idcontrato
+       LEFT JOIN AR ON C.custrecord_cryo_subsidiariacontrato = ? AND AR.cntcod = LTRIM(RTRIM(C.custrecord_cryo_contratosistemaanterior))
+       WHERE ISNULL(S.isinactive, 'F') <> 'T'
+         AND S.custrecord_cryo_tipodeserv IN (?, ?, ?, ?, ?, ?)
+         AND C.custrecord_cryo_subsidiariacontrato IN (${subs.map(() => '?').join(', ')})
+         AND ${SERVICIO_DATE_SQL} BETWEEN ? AND ?
+     )
+     SELECT sub, tipo, est, COUNT(*) AS n
+     FROM X
+     GROUP BY sub, tipo, est`,
+    [
+      STATUS_CANCELADO,
+      cutoff,
+      cutoff,
+      STATUS_SUSPENDIDO,
+      STATUS_ACTIVO,
+      STATUS_SUSPENDIDO,
+      cutoff,
+      STATUS_ACTIVO,
+      ARGENTINA_SUBSIDIARIA,
+      TIPO_SANGRE,
+      TIPO_TEJIDO,
+      TIPO_FIBROBLASTOS,
+      TIPO_MESENQUIMAL_LOCAL,
+      TIPO_MESENQUIMAL_SISTEMICA,
+      TIPO_PLACENTA,
+      ...subs,
+      start,
+      cutoff,
+    ],
   );
 
   const brands: BrandStorage[] = CORE_BRANDS.map((config) => {
@@ -184,8 +230,8 @@ export async function getStorageReport(db: Knex, from: string | null, cutoff: st
     const country = COUNTRY_BY_SUBSIDIARIA[row.sub];
     const status = SERVICIO_STATUS_LABELS[row.est ?? ''] ?? 'Sin estatus';
     const category = SERVICIO_FCELLS_CATEGORY[row.tipo];
-    if (category) fcells.push({ country, category, status, n: Number(row.n) });
-    if (row.tipo === TIPO_PLACENTA) placenta.push({ country, status, n: Number(row.n) });
+    if (category) fcells.push({ subsidiaria: row.sub, country, category, status, n: Number(row.n) });
+    if (row.tipo === TIPO_PLACENTA) placenta.push({ subsidiaria: row.sub, country, status, n: Number(row.n) });
   }
 
   // The Fcells record itself (customrecord_cryo_fcells). A record with no subsidiaria is FCells
@@ -202,6 +248,7 @@ export async function getStorageReport(db: Knex, from: string | null, cutoff: st
   );
   for (const row of fcellsRows) {
     fcells.push({
+      subsidiaria: row.sub ?? FCELLS_SUBSIDIARIA,
       country: COUNTRY_BY_SUBSIDIARIA[row.sub ?? FCELLS_SUBSIDIARIA] ?? 'México',
       category: fcellsCategory(row.producto, row.mesenquimal),
       status: FCELLS_STATUS_LABELS[row.est ?? ''] ?? 'Sin estatus',
@@ -302,6 +349,20 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 const NOTA_SIN_FECHA_CANCELACION = 'Sin fecha de cancelación en NetSuite: no se pueden contar abandonos.';
 const NOTA_NO_PROCESA = 'No procesa sangre, tejido ni ADN.';
 
+function formatDmy(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+/** Why Argentina's abandonos may undercount for this period - null when the history covers it. */
+function argentinaNota(from: string, to: string, coverage: { desde: string; hasta: string } | null): string | null {
+  if (!coverage) return NOTA_SIN_FECHA_CANCELACION;
+  const parts: string[] = [];
+  // The history starts on its first change - treat its whole first month as covered.
+  if (from < `${coverage.desde.slice(0, 7)}-01`) parts.push(`el historial de estatus de Argentina empieza el ${formatDmy(coverage.desde)}; los cancelados antes no se cuentan como abandono`);
+  if (to > coverage.hasta) parts.push(`el historial llega al ${formatDmy(coverage.hasta)}; los cambios posteriores aún no están cargados`);
+  return parts.length ? `Abandonos parciales: ${parts.join('; ')}.` : null;
+}
+
 /** Brands that don't process Sangre/Tejido/ADN - listed anyway, every figure "--". */
 const CHURN_NON_CORE_BRANDS: BrandConfig[] = [{ subsidiaria: FCELLS_SUBSIDIARIA, brand: 'FCells', country: 'México' }];
 
@@ -342,12 +403,12 @@ function churnRow(config: BrandConfig, inicio: number | null, abandonos: number 
  *   the contract's creation date: thousands of historical contracts were loaded into NetSuite on
  *   8-11 Aug 2026 with no processing date (their birth date is the real one), while a new sale is
  *   created before the birth (its creation date is the sale);
- * - Inicio: started before `from`, not Disposición/Retirado, not Suspendido (NetSuite has no
- *   suspension date, so a suspension is treated as already in effect), and not cancelled before
- *   `from` - a Cancelado contract with no cancellation date counts as cancelled before;
- * - Abandonos: Cancelado with custrecord_cryo_mx_fechacancelacion inside the period. NetSuite only
- *   records that date since October 2026, and only for México - Argentina/Perú get Inicio and Nuevos
- *   but abandonos (and everything derived from it) "--";
+ * - Inicio: started before `from`, not Disposición/Retirado, not suspended before `from` (only
+ *   Argentina's history dates a suspension - elsewhere it's treated as already in effect), and not
+ *   cancelled before `from` - a Cancelado contract with no cancellation date counts as cancelled before;
+ * - Abandonos: Cancelado with a cancellation date inside the period - custrecord_cryo_mx_fechacancelacion
+ *   (México, recorded since October 2026) or Argentina's status history (since January 2023). Perú
+ *   gets Inicio and Nuevos but abandonos (and everything derived from it) "--";
  * - Nuevos: started inside the period.
  * Brazil comes from brazil_contracts (sale date, cancellation date - fully countable). Colombia from
  * its own contract record (start date; abandono = status Inactivo, dated by our own inactivo_desde). Brands that don't
@@ -355,6 +416,10 @@ function churnRow(config: BrandConfig, inicio: number | null, abandonos: number 
  */
 export async function getChurnReport(db: Knex, from: string, to: string): Promise<ChurnRow[]> {
   const subs = CORE_BRANDS.map((b) => b.subsidiaria);
+  const [coverageRow] = await db.raw(
+    `SELECT CONVERT(varchar(10), MIN(fecha), 23) AS desde, CONVERT(varchar(10), MAX(fecha), 23) AS hasta FROM argentina_contract_status_changes`,
+  );
+  const argentinaCoverage: { desde: string; hasta: string } | null = coverageRow?.desde ? { desde: coverageRow.desde, hasta: coverageRow.hasta } : null;
   const [rows, brazilRows, colombiaRows]: [
     Array<{ sub: string; inicio: number; abandonos: number; nuevos: number }>,
     Array<{ marca: string; inicio: number; abandonos: number; nuevos: number }>,
@@ -366,17 +431,25 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
          FROM netsuite_services S
          WHERE ISNULL(S.isinactive, 'F') <> 'T' AND S.custrecord_cryo_tipodeserv IN (?, ?, ?)
          GROUP BY S.custrecord_cryo_idcontrato
+       ), AR AS (
+         -- Argentina's latest Cancelado / Suspendido date per contract (a contract can go back and forth).
+         SELECT cntcod, MAX(CASE WHEN estado = 'Cancelado' THEN fecha END) AS cancel_fecha, MAX(CASE WHEN estado = 'Suspendido' THEN fecha END) AS susp_fecha
+         FROM argentina_contract_status_changes
+         GROUP BY cntcod
        ), K AS (
          SELECT C.custrecord_cryo_subsidiariacontrato AS sub, C.custrecord_cryo_estatus AS est,
                 ISNULL(E.fecha, CASE WHEN N.nac IS NOT NULL AND (N.creado IS NULL OR N.nac < N.creado) THEN N.nac ELSE N.creado END) AS inicio_fecha,
-                TRY_CONVERT(date, JSON_VALUE(C.raw_data, '$.custrecord_cryo_mx_fechacancelacion'), 103) AS cancel_fecha
+                ISNULL(TRY_CONVERT(date, JSON_VALUE(C.raw_data, '$.custrecord_cryo_mx_fechacancelacion'), 103), AR.cancel_fecha) AS cancel_fecha,
+                AR.susp_fecha
          FROM netsuite_contracts C
          JOIN entry E ON E.cid = C.netsuite_id
          CROSS APPLY (SELECT TRY_CONVERT(date, C.custrecord_cryo_fechanacimiento, 103) AS nac, TRY_CONVERT(date, LEFT(C.created, 10), 103) AS creado) N
+         LEFT JOIN AR ON C.custrecord_cryo_subsidiariacontrato = ? AND AR.cntcod = LTRIM(RTRIM(C.custrecord_cryo_contratosistemaanterior))
          WHERE C.custrecord_cryo_subsidiariacontrato IN (${subs.map(() => '?').join(', ')})
        )
        SELECT sub,
-         SUM(CASE WHEN inicio_fecha < ? AND ISNULL(est, '') NOT IN (?, ?, ?)
+         SUM(CASE WHEN inicio_fecha < ? AND ISNULL(est, '') NOT IN (?, ?)
+                   AND NOT (est = ? AND (susp_fecha IS NULL OR susp_fecha < ?))
                    AND NOT (est = ? AND (cancel_fecha IS NULL OR cancel_fecha < ?)) THEN 1 ELSE 0 END) AS inicio,
          SUM(CASE WHEN est = ? AND cancel_fecha BETWEEN ? AND ? THEN 1 ELSE 0 END) AS abandonos,
          SUM(CASE WHEN inicio_fecha BETWEEN ? AND ? THEN 1 ELSE 0 END) AS nuevos
@@ -386,11 +459,13 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
         TIPO_SANGRE,
         TIPO_TEJIDO,
         TIPO_ADN,
+        ARGENTINA_SUBSIDIARIA,
         ...subs,
         from,
         STATUS_DISPOSICION,
         STATUS_RETIRADO,
         STATUS_SUSPENDIDO,
+        from,
         STATUS_CANCELADO,
         from,
         STATUS_CANCELADO,
@@ -433,14 +508,10 @@ export async function getChurnReport(db: Knex, from: string, to: string): Promis
 
   const netsuite = CORE_BRANDS.map((config) => {
     const row = rows.find((r) => r.sub === config.subsidiaria);
-    const hasCancelDate = CHURN_SUBSIDIARIAS.includes(config.subsidiaria);
-    return churnRow(
-      config,
-      Number(row?.inicio ?? 0),
-      hasCancelDate ? Number(row?.abandonos ?? 0) : null,
-      Number(row?.nuevos ?? 0),
-      hasCancelDate ? null : NOTA_SIN_FECHA_CANCELACION,
-    );
+    const isArgentina = config.subsidiaria === ARGENTINA_SUBSIDIARIA;
+    const hasCancelDate = CHURN_SUBSIDIARIAS.includes(config.subsidiaria) || (isArgentina && argentinaCoverage !== null);
+    const nota = isArgentina ? argentinaNota(from, to, argentinaCoverage) : hasCancelDate ? null : NOTA_SIN_FECHA_CANCELACION;
+    return churnRow(config, Number(row?.inicio ?? 0), hasCancelDate ? Number(row?.abandonos ?? 0) : null, Number(row?.nuevos ?? 0), nota);
   });
   const brazil = BRAZIL_BRANDS.map(({ marca, ...config }) => {
     const row = brazilRows.find((r) => r.marca === marca);
@@ -493,13 +564,22 @@ export interface AnualidadesReport {
   rows: AnualidadCosechaRow[];
 }
 
+/** The NetSuite subsidiarias the anualidades reports cover, narrowed to one empresa when given. An
+ * empresa outside them (Brasil, Colombia - not in NetSuite partidas) matches nothing: the
+ * placeholder keeps the `IN (...)` valid and returns no rows. */
+function anualidadSubs(empresa: string | null): string[] {
+  const all = Object.keys(COUNTRY_BY_SUBSIDIARIA);
+  if (!empresa) return all;
+  return all.includes(empresa) ? [empresa] : ['__none__'];
+}
+
 /** `from`/`to` are YYYY-MM (inclusive); either may be in the future. */
-export async function getAnualidadesReport(db: Knex, from: string, to: string): Promise<AnualidadesReport> {
+export async function getAnualidadesReport(db: Knex, from: string, to: string, empresa: string | null = null): Promise<AnualidadesReport> {
   const start = `${from}-01`;
   const end = monthCutoff(to);
   const now = new Date();
   const dueLimit = monthCutoff(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
-  const subs = Object.keys(COUNTRY_BY_SUBSIDIARIA);
+  const subs = anualidadSubs(empresa);
 
   const rows: Array<{ sub: string; ym: string; units: number; units_paid: number; usd: number | null; usd_paid: number | null }> = await db.raw(
     `SELECT sub, FORMAT(due, 'yyyy-MM') AS ym, COUNT(*) AS units, SUM(paid) AS units_paid, SUM(usd) AS usd, SUM(paid * usd) AS usd_paid
@@ -566,7 +646,6 @@ export interface AnualidadFlujoRow {
 /** A contract's first charge in NetSuite only counts as its anualidad starting when due within this
  * many years of the contract's start - see getAnualidadesFlujoReport. */
 const ANUALIDAD_START_WINDOW_YEARS = 2;
-const STATUS_ACTIVO = '1';
 
 export interface AnualidadesFlujoReport {
   from: string;
@@ -593,10 +672,10 @@ export interface AnualidadesFlujoReport {
  *   package, when the contract is no longer Activo, or when it's due outside that generation window
  *   (in the past = charging stopped; further ahead = a pre-generated schedule ends there).
  */
-export async function getAnualidadesFlujoReport(db: Knex, from: string, to: string): Promise<AnualidadesFlujoReport> {
+export async function getAnualidadesFlujoReport(db: Knex, from: string, to: string, empresa: string | null = null): Promise<AnualidadesFlujoReport> {
   const start = `${from}-01`;
   const end = monthCutoff(to);
-  const subs = Object.keys(COUNTRY_BY_SUBSIDIARIA);
+  const subs = anualidadSubs(empresa);
   const currentYear = new Date().getFullYear();
 
   const rows: Array<{

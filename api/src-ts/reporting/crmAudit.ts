@@ -7,7 +7,16 @@ import type { Knex } from 'knex';
  * is better than a vendedor's visit not being saved.
  */
 
-export type AuditEntity = 'work_plan' | 'work_plan_activity' | 'sales_goal' | 'visit' | 'lead';
+export type AuditEntity =
+  | 'work_plan'
+  | 'work_plan_activity'
+  | 'sales_goal'
+  | 'visit'
+  | 'lead'
+  | 'area_commission'
+  | 'area_commission_budget'
+  | 'area_commission_member'
+  | 'area_commission_indicator';
 
 export interface AuditEntry {
   id: number;

@@ -13,6 +13,13 @@ type SortDir = 'asc' | 'desc';
 
 const TABLE = 'netsuite_fcells_contratos as F';
 const SUBSIDIARY_COLUMN = 'F.custrecord_cryo_subsidiariafcells';
+/** Fecha de alta is DD/MM/YYYY text - compared and sorted as a real date. */
+const FECHA_ALTA_SQL = 'TRY_CONVERT(date, F.custrecord_cryo_fechaalta, 103)';
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateParam(value: unknown): string | null {
+  return typeof value === 'string' && DATE_ONLY.test(value) ? value : null;
+}
 
 const SELECT_COLUMNS = [
   'F.netsuite_id',
@@ -30,7 +37,7 @@ const SELECT_COLUMNS = [
 
 const SORTABLE_COLUMNS: Record<string, string> = {
   name: 'F.name',
-  custrecord_cryo_fechaalta: 'F.custrecord_cryo_fechaalta',
+  custrecord_cryo_fechaalta: FECHA_ALTA_SQL,
   lastmodifieddate_dt: 'F.lastmodifieddate_dt',
   vendedor_nombre: 'VEND.entityid',
 };
@@ -43,7 +50,14 @@ function resolveFcellsContratoSort(sortBy: unknown, sortDir: unknown): { column:
   return { column, dir };
 }
 
-function buildBaseQuery(db: Knex, search: string, subsidiary: Set<string>, restrictSubsidiaries: Set<string> | null): Knex.QueryBuilder {
+function buildBaseQuery(
+  db: Knex,
+  search: string,
+  subsidiary: Set<string>,
+  restrictSubsidiaries: Set<string> | null,
+  dateFrom: string | null,
+  dateTo: string | null,
+): Knex.QueryBuilder {
   const qb = db(TABLE).leftJoin('netsuite_employees as VEND', 'VEND.netsuite_id', 'F.custrecord_cryo_vendedorfcells');
 
   if (search) {
@@ -55,6 +69,10 @@ function buildBaseQuery(db: Knex, search: string, subsidiary: Set<string>, restr
         .orWhere('F.custrecord_cryo_idexternocontrato', 'like', `%${search}%`);
     });
   }
+
+  // Inclusive on both ends - Fecha de alta has no time part.
+  if (dateFrom) qb.andWhereRaw(`${FECHA_ALTA_SQL} >= ?`, [dateFrom]);
+  if (dateTo) qb.andWhereRaw(`${FECHA_ALTA_SQL} <= ?`, [dateTo]);
 
   if (restrictSubsidiaries !== null) {
     applySubsidiaryRestriction(qb, SUBSIDIARY_COLUMN, restrictSubsidiaries);
@@ -73,6 +91,9 @@ export interface FcellsContratoListParams {
   sortBy?: unknown;
   sortDir?: unknown;
   subsidiary?: unknown;
+  /** YYYY-MM-DD, inclusive - on Fecha de alta (custrecord_cryo_fechaalta). */
+  dateFrom?: unknown;
+  dateTo?: unknown;
 }
 
 export async function getEnrichedFcellsContratoRows(
@@ -87,13 +108,13 @@ export async function getEnrichedFcellsContratoRows(
   const subsidiary = parseSubsidiaryFilter(params.subsidiary);
 
   const [rows, countRow] = await Promise.all([
-    buildBaseQuery(db, search, subsidiary, restrictSubsidiaries)
+    buildBaseQuery(db, search, subsidiary, restrictSubsidiaries, dateParam(params.dateFrom), dateParam(params.dateTo))
       .select(SELECT_COLUMNS)
-      .orderBy(column, dir)
+      .orderByRaw(`${column} ${dir}`)
       .orderBy('F.netsuite_id', 'asc')
       .offset((page - 1) * pageSize)
       .limit(pageSize),
-    buildBaseQuery(db, search, subsidiary, restrictSubsidiaries).count({ count: 'F.netsuite_id' }).first(),
+    buildBaseQuery(db, search, subsidiary, restrictSubsidiaries, dateParam(params.dateFrom), dateParam(params.dateTo)).count({ count: 'F.netsuite_id' }).first(),
   ]);
 
   const total = Number((countRow as { count: number | string } | undefined)?.count ?? 0);
@@ -105,16 +126,16 @@ export async function getEnrichedFcellsContratoRows(
 /** Same enrichment, unpaginated, for CSV export - mirrors buildEnrichedPartidaExportQuery. */
 export function buildFcellsContratoExportQuery(
   db: Knex,
-  params: Pick<FcellsContratoListParams, 'search' | 'sortBy' | 'sortDir' | 'subsidiary'>,
+  params: Pick<FcellsContratoListParams, 'search' | 'sortBy' | 'sortDir' | 'subsidiary' | 'dateFrom' | 'dateTo'>,
   restrictSubsidiaries: Set<string> | null,
 ): Knex.QueryBuilder {
   const { column, dir } = resolveFcellsContratoSort(params.sortBy, params.sortDir);
   const search = typeof params.search === 'string' ? params.search.trim() : '';
   const subsidiary = parseSubsidiaryFilter(params.subsidiary);
 
-  return buildBaseQuery(db, search, subsidiary, restrictSubsidiaries)
+  return buildBaseQuery(db, search, subsidiary, restrictSubsidiaries, dateParam(params.dateFrom), dateParam(params.dateTo))
     .select(SELECT_COLUMNS)
-    .orderBy(column, dir)
+    .orderByRaw(`${column} ${dir}`)
     .orderBy('F.netsuite_id', 'asc');
 }
 

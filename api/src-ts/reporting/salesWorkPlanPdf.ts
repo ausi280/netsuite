@@ -88,6 +88,10 @@ function drawCalendarPage(doc: PDFKit.PDFDocument, plan: WorkPlan, planTitle: st
 
   // Objetivos, wrapping onto extra lines as needed.
   let y = 58;
+  if (plan.titulo) {
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(fit(doc, `Objetivo del mes: ${plan.titulo}`, W - 2 * M), M, y, { lineBreak: false });
+    y += 15;
+  }
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK).text('Objetivos del mes:', M, y, { lineBreak: false });
   const objX = M + 82;
   let x = objX;

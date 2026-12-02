@@ -6,7 +6,7 @@ const COLUMNS = [
   'Nivel',
   'Tipo',
   'Nombre',
-  'ID Contrato CryoWeb',
+  'Folio',
   'Titular / Servicio',
   'Tipo de Servicio',
   'Paquete Multianual (Años Anticipados)',
@@ -38,7 +38,7 @@ function currencyLabel(id: string | null): string {
 }
 
 /**
- * Flattens the commissions grid into one CSV row per contract and per otros-contrato (Excel opens
+ * Flattens the commissions grid into one CSV row per contract, per otros-contrato and per FCells sale (Excel opens
  * CSV natively, so no separate .xlsx generation - see csvExport.ts's UTF-8 BOM convention for why
  * this renders accents/ñ correctly there). Same rows the on-screen VendedorGroupCard/
  * ContractCommissionCard/OtrosContratoCommissionCard breakdown shows, just flattened for a
@@ -57,7 +57,8 @@ export function buildCommissionsCsv(groups: VendedorCommissionGroup[]): string {
         group.nivel_contratos ?? '',
         'Contrato',
         contract.name ?? '',
-        contract.id_contrato_cryoweb?.toString() ?? '',
+        // CryoWeb's folio, else the contract's own legacy folio field in NetSuite.
+        contract.folio_cryoweb ?? contract.folio_sistema_anterior ?? '',
         contract.titular_nombre ?? '',
         contract.tipo_servicio ?? '',
         String(contract.anios_anticipados),
@@ -73,11 +74,15 @@ export function buildCommissionsCsv(groups: VendedorCommissionGroup[]): string {
       ]);
     }
 
-    for (const otros of group.otros_contratos) {
+    const otrosRows = [
+      ...group.otros_contratos.map((otros) => ({ otros, nivel: group.nivel_otros_contratos, tipo: 'Otros Contrato' })),
+      ...group.fcells.map((otros) => ({ otros, nivel: group.nivel_fcells, tipo: 'FCells' })),
+    ];
+    for (const { otros, nivel, tipo } of otrosRows) {
       csv += csvRow([
         vendedor,
-        group.nivel_otros_contratos ?? '',
-        'Otros Contrato',
+        nivel ?? '',
+        tipo,
         otros.name ?? '',
         '',
         otros.servicio_nombre ?? '',

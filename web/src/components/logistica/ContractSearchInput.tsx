@@ -5,7 +5,7 @@ import type { LogisticaContractOption } from '../../api/types';
 import styles from '../../pages/LogisticaTicketPage.module.css';
 
 /**
- * Id Cliente box for "Recolección": typing shows matching NetSuite contracts (folio, contract name,
+ * Id Cliente box for "Recolección" / "Envío de KIT Cliente": typing shows matching NetSuite contracts (folio, contract name,
  * titular or padre); picking one hands the contract to onPick so the form can fill its contact
  * fields. Typing freely is still allowed - the folio is then sent exactly as written.
  */

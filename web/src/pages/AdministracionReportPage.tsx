@@ -78,9 +78,9 @@ function pivotByStatus<T>(items: T[], rowKey: (item: T) => string, status: (item
 }
 
 /** One row per section × brand/type × country × status - every status its own row, never summed. */
-function downloadStorageCsv(report: AdministracionReport, country: string) {
+function downloadStorageCsv(report: AdministracionReport, country: string, empresa: string, empresaLabel: string) {
   const { from, cutoff } = report.storage;
-  const { brands, fcells, placenta } = filterStorageByCountry(report.storage, country);
+  const { brands, fcells, placenta } = filterStorage(report.storage, country, empresa);
   const start = from ?? '';
   const rows: Array<Array<string | number | null>> = [];
   for (const b of brands) {
@@ -109,19 +109,36 @@ function downloadStorageCsv(report: AdministracionReport, country: string) {
     rows.push([start, cutoff, 'Placenta', 'Placenta', country, status, null, null, n]);
   }
   const blob = buildCsvBlob(['Desde', 'Hasta', 'Sección', 'Marca / Tipo', 'País', 'Estatus', 'Sangre', 'Tejido', 'Cantidad'], rows);
-  const countrySuffix = country ? `-${country.toLowerCase()}` : '';
+  const countrySuffix = (country ? `-${country.toLowerCase()}` : '') + (empresaLabel ? `-${empresaLabel.toLowerCase().replace(/\s+/g, '-')}` : '');
   downloadBlob(blob, `administracion-almacenamiento-${from ?? 'inicio'}-a-${cutoff}${countrySuffix}.csv`);
 }
 
-/** Only the given country's rows ('' = every country). */
-function filterStorageByCountry(storage: AdministracionReport['storage'], country: string) {
-  if (!country) return storage;
+/** Only the given country's / empresa's rows ('' = all). */
+function filterStorage(storage: AdministracionReport['storage'], country: string, empresa: string) {
+  if (!country && !empresa) return storage;
+  const keep = (x: { country: string; subsidiaria: string }) => (!country || x.country === country) && (!empresa || x.subsidiaria === empresa);
   return {
     ...storage,
-    brands: storage.brands.filter((b) => b.country === country),
-    fcells: storage.fcells.filter((x) => x.country === country),
-    placenta: storage.placenta.filter((x) => x.country === country),
+    brands: storage.brands.filter(keep),
+    fcells: storage.fcells.filter(keep),
+    placenta: storage.placenta.filter(keep),
   };
+}
+
+interface EmpresaOption {
+  subsidiaria: string;
+  brand: string;
+  country: string;
+}
+
+/** Every empresa the report knows (storage brands + the abandonos rows, which add FCells), by country. */
+function empresaOptions(report: AdministracionReport | undefined): EmpresaOption[] {
+  if (!report) return [];
+  const byKey = new Map<string, EmpresaOption>();
+  for (const x of [...report.storage.brands, ...report.churn.rows]) {
+    if (!byKey.has(x.subsidiaria)) byKey.set(x.subsidiaria, { subsidiaria: x.subsidiaria, brand: x.brand, country: x.country });
+  }
+  return Array.from(byKey.values()).sort((a, b) => byCountryOrder(a.country, b.country) || a.brand.localeCompare(b.brand));
 }
 
 // A churn figure the API couldn't compute (null) - per explicit instruction shown as "--".
@@ -134,12 +151,14 @@ interface AdministracionFilters {
   to: string;
   /** Empty = every country. */
   country: string;
+  /** One empresa's subsidiaria key; empty = every empresa. */
+  empresa: string;
   churnFrom: string;
   churnTo: string;
 }
 
 const sameFilters = (a: AdministracionFilters, b: AdministracionFilters) =>
-  a.from === b.from && a.to === b.to && a.country === b.country && a.churnFrom === b.churnFrom && a.churnTo === b.churnTo;
+  a.from === b.from && a.to === b.to && a.country === b.country && a.empresa === b.empresa && a.churnFrom === b.churnFrom && a.churnTo === b.churnTo;
 
 function downloadChurnCsv(report: AdministracionReport, rows: AdministracionChurnRow[]) {
   const { from, to } = report.churn;
@@ -305,7 +324,7 @@ export function AdministracionReportPage() {
   // and reloading on every change made it look like the numbers were wrong while it caught up.
   const [draft, setDraft] = useState<AdministracionFilters>(() => {
     const now = new Date();
-    return { from: '', to: toDateOnly(now), country: '', churnFrom: toDateOnly(new Date(now.getFullYear(), 0, 1)), churnTo: toDateOnly(now) };
+    return { from: '', to: toDateOnly(now), country: '', empresa: '', churnFrom: toDateOnly(new Date(now.getFullYear(), 0, 1)), churnTo: toDateOnly(now) };
   });
   const [applied, setApplied] = useState<AdministracionFilters>(draft);
   const [chartTipo, setChartTipo] = useState<TipoKey>('blood');
@@ -324,11 +343,15 @@ export function AdministracionReportPage() {
     if (pending) setApplied(draft);
     else void refetch();
   };
-  const churnRows = data ? data.churn.rows.filter((r) => !applied.country || r.country === applied.country) : [];
+  const churnRows = data
+    ? data.churn.rows.filter((r) => (!applied.country || r.country === applied.country) && (!applied.empresa || r.subsidiaria === applied.empresa))
+    : [];
+  const empresas = empresaOptions(data);
+  const empresaLabel = empresas.find((e) => e.subsidiaria === applied.empresa)?.brand ?? '';
 
   const view = useMemo(() => {
     if (!data) return null;
-    const { brands, fcells, placenta } = filterStorageByCountry(data.storage, applied.country);
+    const { brands, fcells, placenta } = filterStorage(data.storage, applied.country, applied.empresa);
     const coreStatuses = sortStatuses(brands.flatMap((b) => b.byStatus.map((s) => s.label)));
     const coreItems = brands.flatMap((b) => b.byStatus.map((s) => ({ ...s, brand: b.brand, country: b.country, subsidiaria: b.subsidiaria })));
     const coreBlood = pivotByStatus(coreItems, () => 'all', (i) => i.label, (i) => i.blood).get('all') ?? new Map<string, number>();
@@ -364,10 +387,10 @@ export function AdministracionReportPage() {
       placentaByCountry,
       placentaCountries,
     };
-  }, [data, applied.country]);
+  }, [data, applied.country, applied.empresa]);
 
   const periodLabel = data
-    ? `${data.storage.from ? `${formatDate(data.storage.from)} – ${formatDate(data.storage.cutoff)}` : `Al ${formatDate(data.storage.cutoff)}`}${applied.country ? ` · ${applied.country}` : ''}`
+    ? `${data.storage.from ? `${formatDate(data.storage.from)} – ${formatDate(data.storage.cutoff)}` : `Al ${formatDate(data.storage.cutoff)}`}${applied.country ? ` · ${applied.country}` : ''}${empresaLabel ? ` · ${empresaLabel}` : ''}`
     : '';
   const loadButton = (
     <button type="button" className={pageStyles.loadButton} onClick={load} disabled={isFetching || rangeInvalid}>
@@ -404,7 +427,16 @@ export function AdministracionReportPage() {
         </label>
         <label className={pageStyles.inline}>
           País
-          <select className={styles.select} value={draft.country} onChange={(e) => setFilter({ country: e.target.value })}>
+          <select
+            className={styles.select}
+            value={draft.country}
+            onChange={(e) => {
+              const country = e.target.value;
+              // Drop an empresa that isn't in the newly chosen country.
+              const keep = !country || empresas.some((x) => x.subsidiaria === draft.empresa && x.country === country);
+              setFilter({ country, empresa: keep ? draft.empresa : '' });
+            }}
+          >
             <option value="">Todos</option>
             {COUNTRY_ORDER.map((c) => (
               <option key={c} value={c}>
@@ -413,8 +445,21 @@ export function AdministracionReportPage() {
             ))}
           </select>
         </label>
+        <label className={pageStyles.inline}>
+          Empresa
+          <select className={styles.select} value={draft.empresa} onChange={(e) => setFilter({ empresa: e.target.value })} disabled={empresas.length === 0}>
+            <option value="">Todas</option>
+            {empresas
+              .filter((x) => !draft.country || x.country === draft.country)
+              .map((x) => (
+                <option key={x.subsidiaria} value={x.subsidiaria}>
+                  {draft.country ? x.brand : `${x.brand} · ${x.country}`}
+                </option>
+              ))}
+          </select>
+        </label>
         {loadButton}
-        <button type="button" className={styles.actionButton} onClick={() => data && downloadStorageCsv(data, applied.country)} disabled={!data || isFetching}>
+        <button type="button" className={styles.actionButton} onClick={() => data && downloadStorageCsv(data, applied.country, applied.empresa, empresaLabel)} disabled={!data || isFetching}>
           Descargar almacenamiento (CSV)
         </button>
         {filterStatus}
@@ -553,23 +598,24 @@ export function AdministracionReportPage() {
               {filterStatus}
             </div>
             {churnRows.length === 0 ? (
-              <p className={pageStyles.center}>Sin marcas para {applied.country}.</p>
+              <p className={pageStyles.center}>Sin marcas para {[applied.country, empresaLabel].filter(Boolean).join(' · ')}.</p>
             ) : (
               <ChurnTable rows={churnRows} />
             )}
             <ul className={pageStyles.notes}>
               <li>
                 <strong>Inicio:</strong> contratos con servicio de sangre, tejido o ADN que ya estaban antes de la fecha inicial, sin contar cancelados,
-                suspendidos ni disposiciones.
+                suspendidos (antes de la fecha inicial, en Argentina; en las demás marcas, todos) ni disposiciones.
               </li>
               <li>
-                <strong>Abandonos:</strong> contratos cancelados dentro del periodo. NetSuite registra la fecha de cancelación desde octubre 2026 y solo
-                en México, así que antes de esa fecha casi no aparecen abandonos. Las suspensiones no tienen fecha en NetSuite y no se cuentan como abandono.
+                <strong>Abandonos:</strong> contratos cancelados dentro del periodo. En México NetSuite registra la fecha de cancelación desde octubre
+                2026, así que antes de esa fecha casi no aparecen abandonos. Argentina usa el historial de cambios de estatus de la marca (desde enero
+                2023). Las suspensiones no se cuentan como abandono.
               </li>
               <li>
-                <strong>Otras marcas LATAM:</strong> Argentina, Perú y Colombia no tienen fecha de cancelación, así que solo se muestran Inicio y Nuevos y el
-                resto va con --. Brasil sale del archivo de contratos de las marcas (fecha de venta y de cancelación; Cancelado y Encerrado cuentan como
-                abandono). Colombia usa la fecha de inicio del contrato y no cuenta los Vencidos ni Cancelados en Inicio. Las marcas que no procesan sangre,
+                <strong>Otras marcas LATAM:</strong> Perú no tiene fecha de cancelación, así que solo muestra Inicio y Nuevos y el resto va con --. Brasil
+                sale del archivo de contratos de las marcas (fecha de venta y de cancelación; Cancelado y Encerrado cuentan como abandono). Colombia usa la
+                fecha de inicio del contrato; su abandono es el estatus Inactivo, y no cuenta los Vencidos en Inicio. Las marcas que no procesan sangre,
                 tejido ni ADN (FCells) aparecen con --.
               </li>
               <li>
@@ -582,9 +628,9 @@ export function AdministracionReportPage() {
             </ul>
           </section>
 
-          <AnualidadesLatamSection />
+          <AnualidadesLatamSection empresa={applied.empresa} empresaLabel={empresaLabel} />
 
-          <AnualidadesFlujoSection />
+          <AnualidadesFlujoSection empresa={applied.empresa} empresaLabel={empresaLabel} />
 
           <p className={pageStyles.hint}>
             El estatus de cada servicio es el actual en NetSuite (no guarda historial); un rango de fechas solo filtra por fecha de proceso. Brasil

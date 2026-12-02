@@ -261,6 +261,13 @@ export async function generateCommissionsPdf(
         ['No. de Otros Contratos', String(group.otros_contratos_count)],
         ['Nivel Otros Contratos', group.nivel_otros_contratos ?? 'Sin asignar'],
         ['Comisión Otros Contratos', money(group.otros_contratos_commission)],
+        ...(group.fcells_count > 0
+          ? ([
+              ['No. de FCells', String(group.fcells_count)],
+              ['Nivel FCells', group.nivel_fcells ?? 'Sin asignar'],
+              ['Comisión FCells', money(group.fcells_commission)],
+            ] as Array<[string, string]>)
+          : []),
       ],
     );
     y += 10;
@@ -322,13 +329,19 @@ export async function generateCommissionsPdf(
       y += 24;
     }
 
-    if (group.otros_contratos.length > 0) {
+    // Otros Contratos and FCells sales share one table layout - each its own breakdown and total.
+    const otrosSections = [
+      { title: 'Desglose de Otros Contratos', rows: group.otros_contratos, commission: group.otros_contratos_commission },
+      { title: 'Desglose de FCells', rows: group.fcells, commission: group.fcells_commission },
+    ];
+    for (const section of otrosSections) {
+      if (section.rows.length === 0) continue;
       ensureSpace(40);
-      doc.font('Helvetica-Bold').fontSize(11).fillColor(BRAND.ink).text('Desglose de Otros Contratos', PAGE_MARGIN, y);
+      doc.font('Helvetica-Bold').fontSize(11).fillColor(BRAND.ink).text(section.title, PAGE_MARGIN, y);
       y += 18;
       y = drawTableHeader(doc, y, OTROS_COLUMNS);
 
-      group.otros_contratos.forEach((otros, rowIndex) => {
+      section.rows.forEach((otros, rowIndex) => {
         ensureSpace(18);
         if (y === PAGE_MARGIN) y = drawTableHeader(doc, y, OTROS_COLUMNS);
         y = drawTableRow(
@@ -347,13 +360,14 @@ export async function generateCommissionsPdf(
       });
 
       ensureSpace(20);
-      drawTableTotalRow(doc, y, OTROS_COLUMNS, [
+      y = drawTableTotalRow(doc, y, OTROS_COLUMNS, [
         '',
         'Total',
         '',
-        money(sumOrNull(group.otros_contratos.map((o) => o.monto))),
-        money(group.otros_contratos_commission),
+        money(sumOrNull(section.rows.map((o) => o.monto))),
+        money(section.commission),
       ]);
+      y += 24;
     }
   });
 

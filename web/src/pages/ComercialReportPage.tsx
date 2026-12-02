@@ -12,6 +12,7 @@ import { ComercialTareasChart } from '../components/charts/ComercialTareasChart'
 import type { TareasBucket } from '../components/charts/ComercialTareasChart';
 import { ComercialTareasByMonthChart } from '../components/charts/ComercialTareasByMonthChart';
 import { ComercialVentasSection } from '../components/reports/ComercialVentasSection';
+import { LeadsDashboardSection } from '../components/crm/LeadsDashboardSection';
 import type { TareasByMonthStack } from '../components/charts/ComercialTareasByMonthChart';
 import chartStyles from '../components/charts/charts.module.css';
 import { useComercialReport } from '../hooks/useComercialReport';
@@ -166,6 +167,14 @@ export function ComercialReportPage() {
           Hasta
           <input type="date" className={styles.dateInput} value={dateTo} min={dateFrom} onChange={(event) => setDateTo(event.target.value)} />
         </label>
+      </div>
+
+      <div className={styles.panels} style={{ marginBottom: 20 }}>
+        <section>
+          <h2 className={styles.panelTitle}>Dashboard de leads · ambos CRM</h2>
+          <p className={styles.panelSubtitle}>Leads abiertos hoy, estatus de sus tareas y la conversión y ventas del periodo, sumando el CRM anterior y el nuevo.</p>
+          <LeadsDashboardSection kind="comercial" reportRange={{ from: dateFrom, to: dateTo }} />
+        </section>
       </div>
 
       <div className={styles.panels} style={{ marginBottom: 20 }}>

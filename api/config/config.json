@@ -90,6 +90,7 @@
                 "PEOPLEFORCE_EMPLOYEE": { "ENABLED": true, "CRON": "35 * * * *" },
                 "PEOPLEFORCE_LEAVE_REQUEST": { "ENABLED": true, "CRON": "40 * * * *" },
                 "PAYMENT_INVOICE_LINK": { "ENABLED": true, "CRON": "*/30 * * * *" },
+                "FCELLS_INVOICE_LINE": { "ENABLED": true, "CRON": "35 3,7,11,15,19,23 * * *" },
                 "LEAD": { "ENABLED": true, "CRON": "15 3,7,11,15,19,23 * * *" },
                 "CURRENCY": { "ENABLED": true, "CRON": "25 3,7,11,15,19,23 * * *" },
                 "DOMICILIACION": { "ENABLED": true, "CRON": "*/15 * * * *" }

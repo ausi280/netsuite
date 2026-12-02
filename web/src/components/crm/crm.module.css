@@ -154,28 +154,28 @@
 }
 
 .st_contacto {
-  background: var(--color-primary-10);
-  color: var(--color-primary-text);
+  background: #f0f5ff;
+  color: #3f8cff;
 }
 
 .st_accion {
-  background: rgba(14, 138, 138, 0.12);
-  color: #0b7676;
+  background: #e8f1ff;
+  color: #2f6fd6;
 }
 
 .st_persuasion {
-  background: rgba(122, 79, 208, 0.12);
-  color: #6a42bd;
+  background: #d4e4ff;
+  color: #2459b3;
 }
 
 .st_cierre {
-  background: rgba(250, 178, 25, 0.16);
-  color: #9a6c00;
+  background: #8fb9ff;
+  color: #fff;
 }
 
 .st_venta {
-  background: rgba(12, 163, 12, 0.12);
-  color: var(--status-good);
+  background: #3f8cff;
+  color: #fff;
 }
 
 .st_no_calificado,
@@ -185,9 +185,9 @@
 }
 
 .qual {
-  background: rgba(12, 163, 12, 0.1);
-  color: var(--status-good);
-  border: 1px solid rgba(12, 163, 12, 0.3);
+  background: #e8f1ff;
+  color: #3f8cff;
+  border: 1px solid #c5dbff;
 }
 
 /* FPP traffic light */
@@ -218,7 +218,7 @@
 
 .sem_na {
   background: transparent;
-  border: 2px solid #7a4fd0;
+  border: 2px solid #b3b4b6;
 }
 
 .score {
@@ -232,7 +232,7 @@
 .score i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--color-primary), #0e8a8a, var(--status-good));
+  background: #3f8cff;
 }
 
 .pager {
@@ -700,13 +700,13 @@
 }
 
 .ciDone {
-  background: rgba(12, 163, 12, 0.12);
-  color: var(--status-good);
+  background: #f2f3f5;
+  color: #6d7387;
 }
 
 .ciPlan {
-  background: rgba(122, 79, 208, 0.12);
-  color: #6a42bd;
+  background: #e8f1ff;
+  color: #2459b3;
 }
 
 .calWeek {

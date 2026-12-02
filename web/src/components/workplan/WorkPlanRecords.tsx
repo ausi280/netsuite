@@ -35,7 +35,7 @@ function Signature({ visitId }: { visitId: number }) {
         }
       }}
     >
-      {state === 'loading' ? 'Cargando...' : state === 'error' ? 'Reintentar firma' : '✍ Ver firma'}
+      {state === 'loading' ? 'Cargando...' : state === 'error' ? 'Reintentar firma' : 'Ver firma'}
     </button>
   );
 }
@@ -55,7 +55,7 @@ function VisitRow({ v }: { v: WorkPlanVisit }) {
           {v.tipo_visita} ·{' '}
           {v.lat !== null && v.lng !== null ? (
             <a href={`https://maps.google.com/?q=${v.lat},${v.lng}`} target="_blank" rel="noopener noreferrer">
-              📍 {v.lat}, {v.lng}
+              {v.lat}, {v.lng}
               {v.precision_m !== null ? ` (±${v.precision_m} m)` : ''}
             </a>
           ) : (

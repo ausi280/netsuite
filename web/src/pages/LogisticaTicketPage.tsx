@@ -2,17 +2,19 @@ import { useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { useMsal } from '@azure/msal-react';
 import { AppShell } from '../components/layout/AppShell';
-import { MARCAS, MARCA_TIPOS, SUBFORMS, resolveSubformKey } from '../config/logisticaTickets';
+import { MARCAS, MARCA_TIPOS, SUBFORMS, TIPOS_KIT, resolveSubformKey } from '../config/logisticaTickets';
 import type { CampoConfig, Marca } from '../config/logisticaTickets';
 import { DIRECCIONES_CONOCIDAS, DIRECCION_GRUPOS, direccionKey } from '../config/logisticaDirecciones';
 import { Link } from 'react-router-dom';
 import { useSubmitLogisticaTicket } from '../hooks/useLogisticaTicket';
 import { useEntities } from '../hooks/useEntities';
 import { ContractSearchInput } from '../components/logistica/ContractSearchInput';
+import { MyLogisticaTickets } from '../components/logistica/MyLogisticaTickets';
 import type { LogisticaContractOption } from '../api/types';
 import styles from './LogisticaTicketPage.module.css';
 
 function isFieldVisible(field: CampoConfig, campos: Record<string, string>): boolean {
+  if (field.hiddenWhen && campos[field.hiddenWhen.field] === field.hiddenWhen.value) return false;
   if (!field.dependsOn) return true;
   return campos[field.dependsOn.field] === field.dependsOn.value;
 }
@@ -23,6 +25,8 @@ export function LogisticaTicketPage() {
   const { accounts } = useMsal();
   const account = accounts[0];
 
+  // Opening the tile lands on the user's own tickets; the request form is the second tab.
+  const [view, setView] = useState<'tickets' | 'nueva'>('tickets');
   const [marca, setMarca] = useState<Marca | ''>('');
   const [tipoSolicitud, setTipoSolicitud] = useState('');
   const [campos, setCampos] = useState<Record<string, string>>({});
@@ -32,6 +36,9 @@ export function LogisticaTicketPage() {
   const [sedes, setSedes] = useState<Record<ShipSection, string>>({ remitente: '', destinatario: '' });
   // NetSuite contract picked in the Recolección Id Cliente search - null = folio typed by hand.
   const [contrato, setContrato] = useState<LogisticaContractOption | null>(null);
+  // Kit para stock: one row per kit type, sent as one "Kits" line per row ("2 x Placenta").
+  const [kits, setKits] = useState<Array<{ cantidad: string; tipo: string }>>([{ cantidad: '', tipo: '' }]);
+  const setKit = (i: number, patch: Partial<{ cantidad: string; tipo: string }>) => setKits((prev) => prev.map((k, j) => (j === i ? { ...k, ...patch } : k)));
 
   const mutation = useSubmitLogisticaTicket();
 
@@ -42,8 +49,9 @@ export function LogisticaTicketPage() {
   const remitenteFields = visibleFields.filter((field) => field.section === 'remitente');
   const destinatarioFields = visibleFields.filter((field) => field.section === 'destinatario');
   const paqueteFields = visibleFields.filter((field) => field.section === 'paquete');
-  // "Recolección" (mamá/papá and médico/paciente variants) looks the Id Cliente up in NetSuite.
-  const contractSearch = subformKey === 'recoleccion' || subformKey === 'recoleccion_medico';
+  // "Recolección" (mamá/papá and médico/paciente variants) and "Envío de KIT Cliente" look the Id
+  // Cliente up in NetSuite.
+  const contractSearch = subformKey === 'recoleccion' || subformKey === 'recoleccion_medico' || subformKey === 'envio_kit' || subformKey === 'envio_kit_nipt';
 
   /** Picking a contract fills Id Cliente with its folio and the contact fields from its titular /
    * padres (left editable), the same way a known address fills a shipping card. */
@@ -58,11 +66,62 @@ export function LogisticaTicketPage() {
         : {
             nombre_mama: withPhone(picked.titular_nombre, picked.titular_telefono),
             nombre_papa: withPhone(picked.padres_nombre, picked.padres_celular),
+            ...(picked.paquete ? { paquete_contratado: picked.paquete } : {}),
+            ...(picked.domicilio ? { domicilio_entrega: picked.domicilio } : {}),
+            // An old contract's FPP (a renewal keeps its original) is no use for a kit about to ship.
+            ...(picked.fecha_probable_parto && picked.fecha_probable_parto >= new Date().toISOString().slice(0, 10)
+              ? { fecha_probable_parto: picked.fecha_probable_parto }
+              : {}),
           }),
     }));
   }
 
   function renderField(field: CampoConfig) {
+    if (field.type === 'kits') {
+      return (
+        <div className={styles.field} key={field.name}>
+          <span className={styles.label}>Kits (cantidad y tipo)</span>
+          {kits.map((kit, i) => (
+            <div className={styles.kitRow} key={i}>
+              <input
+                className={styles.input}
+                type="number"
+                min={1}
+                placeholder="Cantidad"
+                aria-label={`Cantidad ${i + 1}`}
+                required
+                value={kit.cantidad}
+                onChange={(e) => setKit(i, { cantidad: e.target.value })}
+              />
+              <select className={styles.select} aria-label={`Tipo de kit ${i + 1}`} required value={kit.tipo} onChange={(e) => setKit(i, { tipo: e.target.value })}>
+                <option value="">Tipo de kit...</option>
+                {TIPOS_KIT.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              {kits.length > 1 ? (
+                <button type="button" className={styles.kitRemove} aria-label="Quitar" onClick={() => setKits((prev) => prev.filter((_, j) => j !== i))}>
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ))}
+          <button type="button" className={styles.kitAdd} onClick={() => setKits((prev) => [...prev, { cantidad: '', tipo: '' }])}>
+            + Agregar otro tipo de kit
+          </button>
+        </div>
+      );
+    }
+    if (field.type === 'checkbox') {
+      return (
+        <label className={styles.checkRow} key={field.name}>
+          <input type="checkbox" checked={campos[field.name] === 'Sí'} onChange={(e) => handleCampoChange(field.name, e.target.checked ? 'Sí' : '')} />
+          {field.label}
+        </label>
+      );
+    }
     return (
       <div className={styles.field} key={field.name}>
         <label className={styles.label} htmlFor={field.name}>
@@ -124,6 +183,7 @@ export function LogisticaTicketPage() {
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
     setContrato(null);
+    setKits([{ cantidad: '', tipo: '' }]);
   }
 
   function handleTipoChange(event: ChangeEvent<HTMLSelectElement>) {
@@ -131,6 +191,7 @@ export function LogisticaTicketPage() {
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
     setContrato(null);
+    setKits([{ cantidad: '', tipo: '' }]);
   }
 
   /** Picking a known address fills that card's contact fields (left editable); fields the sheet
@@ -186,6 +247,7 @@ export function LogisticaTicketPage() {
     setCampos({});
     setSedes({ remitente: '', destinatario: '' });
     setContrato(null);
+    setKits([{ cantidad: '', tipo: '' }]);
     setComentarios('');
     setFiles([]);
   }
@@ -199,7 +261,9 @@ export function LogisticaTicketPage() {
     // empty/stale, same guarantee the standalone prototype's disabled-input trick gave.
     const visibleCampos: Record<string, string> = {};
     for (const field of visibleFields) {
-      if (campos[field.name]) visibleCampos[field.name] = campos[field.name];
+      if (field.type === 'kits') {
+        visibleCampos[field.name] = kits.map((k) => `${k.cantidad} x ${k.tipo}`).join('\n');
+      } else if (campos[field.name]) visibleCampos[field.name] = campos[field.name];
     }
     // Which known address each card came from, so the ticket shows "Sede: Ingenes / Toluca".
     if (remitenteFields.length > 0 && sedes.remitente) visibleCampos.remitente_sede = sedes.remitente;
@@ -232,119 +296,125 @@ export function LogisticaTicketPage() {
         ) : null}
       </div>
 
-      {account ? (
+      <div className={styles.tabs} role="tablist">
+        <button type="button" role="tab" aria-selected={view === 'tickets'} className={view === 'tickets' ? styles.tabOn : styles.tab} onClick={() => setView('tickets')}>
+          Mis solicitudes
+        </button>
+        <button type="button" role="tab" aria-selected={view === 'nueva'} className={view === 'nueva' ? styles.tabOn : styles.tab} onClick={() => setView('nueva')}>
+          + Nueva solicitud
+        </button>
+      </div>
+
+      {view === 'tickets' ? <MyLogisticaTickets /> : null}
+
+      {view === 'nueva' && account ? (
         <p className={styles.requesterNote}>
           Solicitando como <strong>{account.name || account.username}</strong> ({account.username})
         </p>
       ) : null}
 
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="marca">
-            Marca
-          </label>
-          <select id="marca" className={styles.select} value={marca} onChange={handleMarcaChange} required>
-            <option value="">Seleccione una opción...</option>
-            {MARCAS.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="tipoSolicitud">
-            Tipo de solicitud
-          </label>
-          <select id="tipoSolicitud" className={styles.select} value={tipoSolicitud} onChange={handleTipoChange} required disabled={!marca}>
-            <option value="">{marca ? 'Seleccione una opción...' : 'Seleccione primero una marca...'}</option>
-            {tipos.map((tipo) => (
-              <option key={tipo} value={tipo}>
-                {tipo}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {subform ? (
-          <div className={styles.subform}>
-            <h2 className={styles.subformTitle}>{subform.title}</h2>
-
-            {visibleFields.filter((field) => !field.section).map(renderField)}
-
-            {remitenteFields.length > 0 || destinatarioFields.length > 0 ? (
-              <div className={styles.shipGrid}>
-                <fieldset className={styles.sectionCard}>
-                  <legend className={styles.sectionTitle}>Remitente</legend>
-                  {renderSedePicker('remitente')}
-                  {remitenteFields.map(renderField)}
-                </fieldset>
-                <fieldset className={styles.sectionCard}>
-                  <legend className={styles.sectionTitle}>Destinatario</legend>
-                  {renderSedePicker('destinatario')}
-                  {destinatarioFields.map(renderField)}
-                </fieldset>
-              </div>
-            ) : null}
-
-            {paqueteFields.length > 0 ? (
-              <fieldset className={styles.sectionCard}>
-                <legend className={styles.sectionTitle}>Paquete</legend>
-                {paqueteFields.map(renderField)}
-              </fieldset>
-            ) : null}
-
-            {subform.note ? <p className={styles.hint}>{subform.note}</p> : null}
+      {view === 'nueva' ? (
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="marca">
+              Marca
+            </label>
+            <select id="marca" className={styles.select} value={marca} onChange={handleMarcaChange} required>
+              <option value="">Seleccione una opción...</option>
+              {MARCAS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
           </div>
-        ) : null}
 
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="comentarios">
-            Comentarios adicionales (opcional)
-          </label>
-          <textarea
-            id="comentarios"
-            className={styles.textarea}
-            rows={3}
-            value={comentarios}
-            onChange={(e) => setComentarios(e.target.value)}
-          />
-        </div>
-
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="attachment">
-            Adjuntos
-          </label>
-          <div className={styles.fileBox}>
-            <input
-              id="attachment"
-              className={styles.fileInput}
-              type="file"
-              multiple
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
-              onChange={handleFilesChange}
-            />
-            <p className={styles.hint}>Puedes seleccionar uno o varios archivos.</p>
-            {files.map((file) => (
-              <div className={styles.fileRow} key={file.name}>
-                {file.name} <small>({Math.round(file.size / 1024)} KB)</small>
-              </div>
-            ))}
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="tipoSolicitud">
+              Tipo de solicitud
+            </label>
+            <select id="tipoSolicitud" className={styles.select} value={tipoSolicitud} onChange={handleTipoChange} required disabled={!marca}>
+              <option value="">{marca ? 'Seleccione una opción...' : 'Seleccione primero una marca...'}</option>
+              {tipos.map((tipo) => (
+                <option key={tipo} value={tipo}>
+                  {tipo}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
 
-        {mutation.isSuccess ? <p className={styles.successBanner}>{mutation.data.message}</p> : null}
-        {mutation.isError ? (
-          <p className={styles.errorBanner}>{mutation.error instanceof Error ? mutation.error.message : 'No se pudo enviar la solicitud.'}</p>
-        ) : null}
+          {subform ? (
+            <div className={styles.subform}>
+              <h2 className={styles.subformTitle}>{subform.title}</h2>
 
-        <div className={styles.submitRow}>
-          <button type="submit" className={styles.submitButton} disabled={mutation.isPending}>
-            {mutation.isPending ? 'Enviando...' : 'Enviar solicitud'}
-          </button>
-        </div>
-      </form>
+              {visibleFields.filter((field) => !field.section).map(renderField)}
+
+              {remitenteFields.length > 0 || destinatarioFields.length > 0 ? (
+                <div className={styles.shipGrid}>
+                  <fieldset className={styles.sectionCard}>
+                    <legend className={styles.sectionTitle}>Remitente</legend>
+                    {renderSedePicker('remitente')}
+                    {remitenteFields.map(renderField)}
+                  </fieldset>
+                  <fieldset className={styles.sectionCard}>
+                    <legend className={styles.sectionTitle}>Destinatario</legend>
+                    {renderSedePicker('destinatario')}
+                    {destinatarioFields.map(renderField)}
+                  </fieldset>
+                </div>
+              ) : null}
+
+              {paqueteFields.length > 0 ? (
+                <fieldset className={styles.sectionCard}>
+                  <legend className={styles.sectionTitle}>Paquete</legend>
+                  {paqueteFields.map(renderField)}
+                </fieldset>
+              ) : null}
+
+              {subform.note ? <p className={styles.hint}>{subform.note}</p> : null}
+            </div>
+          ) : null}
+
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="comentarios">
+              Comentarios adicionales (opcional)
+            </label>
+            <textarea id="comentarios" className={styles.textarea} rows={3} value={comentarios} onChange={(e) => setComentarios(e.target.value)} />
+          </div>
+
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="attachment">
+              Adjuntos
+            </label>
+            <div className={styles.fileBox}>
+              <input id="attachment" className={styles.fileInput} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" onChange={handleFilesChange} />
+              <p className={styles.hint}>Puedes seleccionar uno o varios archivos.</p>
+              {files.map((file) => (
+                <div className={styles.fileRow} key={file.name}>
+                  {file.name} <small>({Math.round(file.size / 1024)} KB)</small>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {mutation.isSuccess ? (
+            <p className={styles.successBanner}>
+              {mutation.data.message}{' '}
+              <button type="button" className={styles.inlineLink} onClick={() => setView('tickets')}>
+                Ver mis solicitudes
+              </button>{' '}
+              (aparecerá en unos minutos)
+            </p>
+          ) : null}
+          {mutation.isError ? <p className={styles.errorBanner}>{mutation.error instanceof Error ? mutation.error.message : 'No se pudo enviar la solicitud.'}</p> : null}
+
+          <div className={styles.submitRow}>
+            <button type="submit" className={styles.submitButton} disabled={mutation.isPending}>
+              {mutation.isPending ? 'Enviando...' : 'Enviar solicitud'}
+            </button>
+          </div>
+        </form>
+      ) : null}
     </AppShell>
   );
 }

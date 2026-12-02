@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   cloneWorkPlan,
   createWorkPlanActivity,
@@ -11,9 +11,11 @@ import {
   setWorkPlanActivityState,
   setWorkPlanApproval,
   updateWorkPlanActivity,
+  type WorkPlanHeaderInput,
   type WorkPlanTarget,
 } from '../api/reportsApi';
 import type { WorkPlanActivityInput, WorkPlanActivityState, WorkPlanVisitInput } from '../api/types';
+import { fetchTeamGoals } from '../api/crmApi';
 import { useApiToken } from '../auth/useApiToken';
 
 export function useWorkPlan(month: number, year: number, vendedor: string) {
@@ -42,7 +44,7 @@ function useWorkPlanMutation<TVars, TResult = void>(fn: (token: string | null, v
 }
 
 export function useSaveWorkPlanHeader() {
-  return useWorkPlanMutation((token, { target, input }: { target: WorkPlanTarget; input: { puesto: string | null; objetivos: string[] } }) =>
+  return useWorkPlanMutation((token, { target, input }: { target: WorkPlanTarget; input: WorkPlanHeaderInput }) =>
     saveWorkPlanHeader(token, target, input),
   );
 }
@@ -69,7 +71,7 @@ export function useWorkPlanTeam(month: number, year: number, enabled: boolean) {
 }
 
 export function useSaveWorkPlanGoals() {
-  return useWorkPlanMutation((token, { target, goal }: { target: WorkPlanTarget; goal: { visitas: number; prospectos: number } }) =>
+  return useWorkPlanMutation((token, { target, goal }: { target: WorkPlanTarget; goal: { visitas: number; prospectos: number; unidades?: number | null } }) =>
     saveWorkPlanGoals(token, target, goal),
   );
 }
@@ -90,4 +92,14 @@ export function useCloneWorkPlan() {
   return useWorkPlanMutation((token, { target, from }: { target: WorkPlanTarget; from: { month: number; year: number } }) =>
     cloneWorkPlan(token, target, from),
   );
+}
+
+/** Metas del equipo (meta vs real per vendedor). Under 'work-plan' so saving a meta refreshes it. */
+export function useTeamGoals(month: number, year: number) {
+  const { getAccessToken } = useApiToken();
+  return useQuery({
+    queryKey: ['work-plan', 'metas', month, year],
+    queryFn: async () => fetchTeamGoals(await getAccessToken(), month, year),
+    placeholderData: keepPreviousData,
+  });
 }

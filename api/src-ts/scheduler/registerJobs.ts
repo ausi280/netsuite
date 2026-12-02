@@ -32,6 +32,7 @@ const ENTITY_CONFIG_KEY: Record<SyncEntityName, keyof ErpSyncConfig> = {
   peopleforceEmployee: 'PEOPLEFORCE_EMPLOYEE',
   peopleforceLeaveRequest: 'PEOPLEFORCE_LEAVE_REQUEST',
   paymentInvoiceLink: 'PAYMENT_INVOICE_LINK',
+  fcellsInvoiceLine: 'FCELLS_INVOICE_LINE',
   lead: 'LEAD',
   currency: 'CURRENCY',
   domiciliacion: 'DOMICILIACION',

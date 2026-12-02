@@ -1,0 +1,244 @@
+.notes {
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--color-neutral-900);
+  background: var(--color-white);
+}
+
+.notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.notes p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.head {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 12px;
+}
+
+.hint {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(250, 178, 25, 0.12);
+  border: 1px solid rgba(250, 178, 25, 0.45);
+  font-size: 12.5px;
+  color: var(--color-neutral-900);
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--color-secondary);
+}
+
+.section {
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  margin-top: 8px;
+  background: var(--color-white);
+}
+
+.sectionTitle {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--color-neutral-900);
+  margin-bottom: 4px;
+}
+
+.q {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 4px;
+  border-top: 1px solid var(--color-neutral-100);
+  font-size: 13px;
+  color: var(--color-neutral-900);
+}
+
+.q:first-of-type {
+  border-top: none;
+}
+
+.qYes {
+  background: rgba(250, 178, 25, 0.1);
+  border-radius: 6px;
+}
+
+.qMissing .qDetail {
+  border-color: var(--status-critical);
+}
+
+.qText {
+  line-height: 1.35;
+}
+
+.qDetail {
+  grid-column: 2;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.track {
+  width: 34px;
+  height: 19px;
+  border-radius: 10px;
+  background: var(--color-neutral-300);
+  position: relative;
+  transition: background 0.15s;
+  flex: none;
+}
+
+.track::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: left 0.15s;
+}
+
+.switch input:checked + .track {
+  background: var(--status-critical);
+}
+
+.switch input:checked + .track::after {
+  left: 17px;
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.switch em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  width: 20px;
+}
+
+.signNote {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--color-neutral-300);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  color: var(--color-secondary);
+}
+
+/* Public page (client's link) */
+.publicWrap {
+  min-height: 100vh;
+  background: var(--color-neutral-100);
+  padding: 0 0 40px;
+}
+
+.publicBar {
+  background: #0f2b46;
+  color: #ffffff;
+  padding: 14px 16px;
+}
+
+.publicBar b {
+  display: block;
+  font-size: 16px;
+}
+
+.publicBody {
+  max-width: 860px;
+  margin: 16px auto 0;
+  padding: 0 16px;
+}
+
+.publicCard {
+  background: var(--color-white);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+
+.publicCard h1 {
+  font-size: 20px;
+  margin: 0 0 4px;
+  color: var(--color-neutral-900);
+}
+
+.done {
+  text-align: center;
+  padding: 30px 10px;
+  font-size: 15px;
+  color: var(--color-neutral-900);
+}
+
+/* 360 card */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.hcCard {
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--color-neutral-900);
+  background: var(--color-white);
+}
+
+.hcCard .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.linkBox {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.linkBox input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sig {
+  max-height: 60px;
+  background: #ffffff;
+  border: 1px solid var(--color-neutral-200);
+  border-radius: 6px;
+  margin-top: 6px;
+}
+
+@media (max-width: 760px) {
+  .q {
+    grid-template-columns: 70px 1fr;
+  }
+}

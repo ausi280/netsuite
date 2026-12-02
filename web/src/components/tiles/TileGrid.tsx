@@ -9,6 +9,8 @@ import { CommissionsTile } from './CommissionsTile';
 import { WorkPlanTile } from './WorkPlanTile';
 import { CrmTile } from './CrmTile';
 import { CobranzaCommissionsTile } from './CobranzaCommissionsTile';
+import { AreaCommissionsTile } from './AreaCommissionsTile';
+import { DomiciliacionTile } from './DomiciliacionTile';
 import { ProspectosTile } from './ProspectosTile';
 import { ComercialTile } from './ComercialTile';
 import { LogisticaTile } from './LogisticaTile';
@@ -76,8 +78,11 @@ interface TileGridProps {
   /** Shows the Reporte Administración tile - the standalone 'administracion' grant (or admin). */
   canAccessAdministracion?: boolean;
   canAccessMedicosArgentina?: boolean;
+  canAccessAreaCommissions?: boolean;
   /** Also shows the HR tile (Asistencia module only) - the 'asistencia' grant, or any PeopleForce manager. */
   canAccessAsistencia?: boolean;
+  /** Cobranza · Domiciliación por cliente (two-person allowlist on the API). */
+  canAccessDomiciliacion?: boolean;
 }
 
 export function TileGrid({
@@ -91,7 +96,9 @@ export function TileGrid({
   canAccessCobranzaCommissions,
   canAccessAdministracion,
   canAccessMedicosArgentina,
+  canAccessAreaCommissions,
   canAccessAsistencia,
+  canAccessDomiciliacion,
 }: TileGridProps) {
   const reduceMotion = usePrefersReducedMotion();
   // enabled: canAccessHr so this gated request never fires (and never 403s) for anyone without it.
@@ -119,6 +126,8 @@ export function TileGrid({
       {canAccessPostventa ? <PostventaTile reduceMotion={reduceMotion} /> : null}
       {canAccessAdministracion ? <AdministracionTile reduceMotion={reduceMotion} /> : null}
       {canAccessMedicosArgentina ? <MedicosArgentinaTile reduceMotion={reduceMotion} /> : null}
+      {canAccessAreaCommissions ? <AreaCommissionsTile reduceMotion={reduceMotion} /> : null}
+      {canAccessDomiciliacion ? <DomiciliacionTile reduceMotion={reduceMotion} /> : null}
       <LogisticaTile reduceMotion={reduceMotion} />
     </motion.div>
   );

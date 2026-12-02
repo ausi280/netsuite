@@ -6,6 +6,7 @@ import { ErrorState } from '../components/common/ErrorState';
 import { entityColumns } from '../config/entityColumns';
 import { useEntityRecord } from '../hooks/useEntityRecord';
 import { useContractDossier } from '../hooks/useContractDossier';
+import { useEntities } from '../hooks/useEntities';
 import type { ReportEntityKey } from '../api/types';
 import { formatCellValue, humanizeKey } from '../utils/format';
 import { ContractDossierView } from '../components/reports/ContractDossierView';
@@ -34,6 +35,9 @@ export function ReportDetailPage() {
   // Contracts get a richer dossier view (resolved names, services, annuities) instead of the
   // generic key-value grid every other entity uses.
   const isContract = isValid && entityKey === 'contracts';
+  // Contratos through cobranza access only: the contract and its estado de cuenta, nothing else.
+  const { data: entitiesResult } = useEntities();
+  const contractsLimited = Boolean(entitiesResult?.contractsLimited);
 
   const genericRecord = useEntityRecord(entityKey, id, { enabled: isValid && !isContract });
   const dossierRecord = useContractDossier(id, { enabled: isContract });
@@ -132,13 +136,17 @@ export function ReportDetailPage() {
       ) : null}
       {isContract && dossierData ? (
         <>
-          <ContractDossierView dossier={dossierData} />
-          <div className={styles.notasSection}>
-            <NetSuiteNotesSection contractId={id} />
-          </div>
-          <div className={styles.notasSection}>
-            <NotasCobranzaSection contractId={id} />
-          </div>
+          <ContractDossierView dossier={dossierData} readOnly={contractsLimited} />
+          {contractsLimited ? null : (
+            <>
+              <div className={styles.notasSection}>
+                <NetSuiteNotesSection contractId={id} />
+              </div>
+              <div className={styles.notasSection}>
+                <NotasCobranzaSection contractId={id} />
+              </div>
+            </>
+          )}
         </>
       ) : null}
       {!isContract && genericData ? (

@@ -37,7 +37,8 @@ export function paceTone(pct: number | null, pace: number): PaceTone {
 
 /** Average of each meta's % (capped at 100), over the metas that apply. */
 export function overallPercent(progress: WorkPlanProgress): number | null {
-  const values = [progress.visitas, progress.prospectos, progress.venta_core, progress.venta_genetica].map(percent).filter((v): v is number => v !== null);
+  // venta_core_facturado has no meta, so it never counts here.
+  const values = [progress.visitas, progress.prospectos, progress.venta_core, progress.venta_genetica, progress.venta_unidades].map(percent).filter((v): v is number => v !== null);
   if (values.length === 0) return null;
   return Math.round(values.reduce((s, v) => s + Math.min(v, 100), 0) / values.length);
 }

@@ -17,6 +17,13 @@ import { applySubsidiaryRestriction } from './reportingRepository';
  *    = the linked service package's price (same as commissionsRepository.ts), which is without IVA,
  *    so it's reported with IVA to match core. Zone = the NetSuite vendedor's CryoWeb Vendedor zone.
  *
+ * core_procesamiento_monto (Metas del equipo / Plan de trabajo only - the report itself shows
+ * core_monto): the processing part of each sale, without prepaid annuities, per explicit instruction
+ * ("las anualidades adelantadas no aplican para su meta"). A contract with Anos = 0 counts in full; a
+ * multi-year one (Anos > 0, processing + N prepaid years in one price) counts Total x (its package's
+ * 0-year list price / its N-year list price) - Cryo.dbo.PaqueteAnos. If either list price is missing
+ * it counts the 0-year price capped at Total (or Total, without one).
+ *
  * A sale whose amount comes to $0 (a "cortesía" genetics package, a core contract with no Total) is
  * left out entirely, per explicit instruction - counted in core_sin_monto / genetica_sin_monto.
  */
@@ -41,6 +48,8 @@ export interface VentasZonaEjecutivoRow {
   core_unidades: number;
   /** MXN with IVA. */
   core_monto: number;
+  /** MXN with IVA - only the processing part, prepaid annuities left out (see the file comment). */
+  core_procesamiento_monto: number;
   genetica_unidades: number;
   /** MXN with IVA. */
   genetica_monto: number;
@@ -59,6 +68,10 @@ const VENDEDOR_PLACEHOLDERS = new Set(['POR DEFINIR']);
 /** Brand suffixes CryoWeb appends to some vendedor names ("ARACELI MORENO CRYOCELL"). */
 const NAME_NOISE_WORDS = new Set(['CRYOCELL', 'CRYO', 'BCU', 'BSCU']);
 
+/** Misspellings in CryoWeb vendedor names -> the right word, so the person still matches their
+ * NetSuite employee ("FATIMA HERNADEZ CRYO" is NetSuite's "Fatima Hernandez Madrigal"). */
+const NAME_WORD_FIXES: Record<string, string> = { HERNADEZ: 'HERNANDEZ' };
+
 function nameWords(name: string): string[] {
   return name
     .normalize('NFD')
@@ -67,6 +80,7 @@ function nameWords(name: string): string[] {
     .replace(/[^A-Z ]/g, ' ')
     .split(/\s+/)
     .filter((word) => word && !NAME_NOISE_WORDS.has(word))
+    .map((word) => NAME_WORD_FIXES[word] ?? word)
     .sort();
 }
 
@@ -112,6 +126,20 @@ interface CoreRow {
   zona: string | null;
   vendedor: string | null;
   total: number | null;
+  anos: number | null;
+  /** List price of the contract's own package-years row (processing + its prepaid years). */
+  precio_anos: number | null;
+  /** List price of the same package with 0 years (processing only). */
+  precio_proc: number | null;
+}
+
+/** The processing part of a CryoWeb sale - see core_procesamiento_monto in the file comment. */
+function procesamientoMonto(contract: CoreRow, total: number): number {
+  if (!contract.anos || contract.anos <= 0) return total;
+  const proc = Number(contract.precio_proc ?? 0);
+  const conAnos = Number(contract.precio_anos ?? 0);
+  if (proc > 0 && conAnos > 0) return Math.min(total, (total * proc) / conAnos);
+  return proc > 0 ? Math.min(total, proc) : total;
 }
 
 interface GeneticaRow {
@@ -146,11 +174,13 @@ export async function getVentas(db: Knex, legacyDb: Knex, desde: string, hasta: 
   const coreQb = legacyDb('Cryo.dbo.Contrato as c')
     .leftJoin('Cryo.dbo.Zona as z', 'z.ID_Zona', 'c.ID_Zona')
     .leftJoin('Cryo.dbo.Vendedor as v', 'v.ID_Vendedor', 'c.ID_Vendedor')
+    .leftJoin('Cryo.dbo.PaqueteAnos as pa', 'pa.ID_PaqueteAnos', 'c.ID_PaqueteAnos')
+    .joinRaw('OUTER APPLY (SELECT TOP 1 x.PrecioLista FROM Cryo.dbo.PaqueteAnos x WHERE x.ID_Paquete = c.ID_Paquete AND x.Anos = 0 ORDER BY x.Activo DESC) p0')
     .whereIn('c.ID_Empresa', empresas)
     .where('c.Activo', 1)
     .where('c.FechaVenta', '>=', desde)
     .andWhere('c.FechaVenta', '<', exclusiveUpperBound(hasta))
-    .select('z.Nombre as zona', 'v.Nombre as vendedor', 'c.Total as total');
+    .select('z.Nombre as zona', 'v.Nombre as vendedor', 'c.Total as total', 'c.Anos as anos', 'pa.PrecioLista as precio_anos', 'p0.PrecioLista as precio_proc');
 
   const geneticaQb = db('netsuite_otros_contratos as O')
     .leftJoin('netsuite_pe_servicios as PS', 'PS.netsuite_id', 'O.custrecord_cryo_servicio_otroscontratos')
@@ -172,7 +202,7 @@ export async function getVentas(db: Knex, legacyDb: Knex, desde: string, hasta: 
     const rowKey = `${zona}|${ejecutivo === SIN_EJECUTIVO ? '' : nameKey(ejecutivo)}`;
     let row = rows.get(rowKey);
     if (!row) {
-      row = { zona, ejecutivo, core_unidades: 0, core_monto: 0, genetica_unidades: 0, genetica_monto: 0 };
+      row = { zona, ejecutivo, core_unidades: 0, core_monto: 0, core_procesamiento_monto: 0, genetica_unidades: 0, genetica_monto: 0 };
       rows.set(rowKey, row);
     }
     return row;
@@ -189,6 +219,7 @@ export async function getVentas(db: Knex, legacyDb: Knex, desde: string, hasta: 
     const row = bucket(contract.zona ?? SIN_ZONA, ejecutivo);
     row.core_unidades += 1;
     row.core_monto += monto;
+    row.core_procesamiento_monto += procesamientoMonto(contract, monto);
   }
 
   let geneticaSinMonto = 0;

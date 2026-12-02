@@ -32,11 +32,17 @@ export function CrmTasksPage() {
           </p>
         </div>
         <div className={headStyles.actions}>
+          <Link to="/crm/dashboard" className={headStyles.actionButton}>
+            Dashboard
+          </Link>
           <Link to="/crm/leads" className={headStyles.actionButton}>
-            👥 Prospectos
+            Prospectos
           </Link>
           <Link to="/crm/calendario" className={headStyles.actionButton}>
-            📅 Calendario
+            Calendario
+          </Link>
+          <Link to="/crm/metas" className={headStyles.actionButton}>
+            Metas
           </Link>
         </div>
       </div>
@@ -80,7 +86,7 @@ export function CrmTasksPage() {
             <h3 className={styles.overText} style={{ fontSize: 14 }}>
               Vencidas ({b.vencidas.length})
             </h3>
-            <TaskList tasks={b.vencidas} showOwner={many} empty="Ninguna 🎉" />
+            <TaskList tasks={b.vencidas} showOwner={many} empty="Ninguna" />
           </div>
           <div className={styles.boardCol}>
             <h3>Hoy ({b.hoy.length})</h3>

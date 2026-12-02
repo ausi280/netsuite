@@ -664,8 +664,8 @@
 }
 
 .visitButton {
-  background: var(--status-good);
-  border-color: var(--status-good);
+  background: #3f8cff;
+  border-color: #3f8cff;
   color: #ffffff;
 }
 

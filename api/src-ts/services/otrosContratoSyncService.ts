@@ -3,6 +3,7 @@ import { SuiteQlQueryBuilder } from '../suiteql/queryBuilder';
 import { mapOtrosContrato } from '../mappers/otrosContratoMapper';
 import { parseNetSuiteDate } from '../mappers/utils';
 import type { OtrosContratoRow } from '../repositories/otrosContratoRepository';
+import type { SyncRunContext } from './types';
 import type { SyncEntityName } from '../config/types';
 
 /**
@@ -25,5 +26,16 @@ export class OtrosContratoSyncService extends BaseSyncService<RawNetSuiteRecord,
 
   protected extractTimestamp(raw: RawNetSuiteRecord): Date | null {
     return parseNetSuiteDate(raw.lastmodified);
+  }
+
+  /** Otros Contratos get deleted in NetSuite when captured by mistake (~530 records in total, so
+   * listing every id each run is cheap). Without this a deleted one kept paying commission. */
+  protected reconcileDeletions(ctx: SyncRunContext): Promise<number> {
+    return this.deleteRowsMissingFromNetSuite(ctx, {
+      table: 'netsuite_otros_contratos',
+      keyColumns: ['netsuite_id'],
+      labelColumn: 'name',
+      idQuery: 'SELECT id FROM customrecord_cryo_otroscontratos',
+    });
   }
 }

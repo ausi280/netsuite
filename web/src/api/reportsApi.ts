@@ -44,6 +44,7 @@ import type {
   ContractNetSuiteNotesResponse,
   LogisticaTicketResponse,
   LogisticaContractOption,
+  MyLogisticaTicketsResponse,
   MarketingReportResponse,
   NetSuiteNote,
   NotaCobranza,
@@ -122,12 +123,16 @@ export interface EntitiesResult {
   canAccessCrm: boolean;
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
+  contractsLimited?: boolean;
   canAccessPostventa: boolean;
   canAccessLogisticaReporte: boolean;
   canAccessAdministracion: boolean;
   canAccessMedicosArgentina: boolean;
+  canAccessAreaCommissions?: boolean;
   canAccessAsistencia: boolean;
   canManagePricing: boolean;
+  /** Cobranza · Domiciliación por cliente - same two-person allowlist as canManagePricing. */
+  canAccessDomiciliacion?: boolean;
 }
 
 export interface EntityRowsParams {
@@ -142,7 +147,7 @@ export interface EntityRowsParams {
   estatus?: string;
   /** vendor-transactions-only: narrows to one vendor's rows (the per-vendor drill-down view) - ignored by every other entity. */
   vendorId?: string;
-  /** otros-contratos (its Fecha) and contracts (Fecha de alta) only: YYYY-MM-DD, inclusive - ignored by every other entity. */
+  /** otros-contratos (its Fecha), contracts and fcells-contratos (Fecha de alta) only: YYYY-MM-DD, inclusive - ignored by every other entity. */
   dateFrom?: string;
   dateTo?: string;
   /** contracts-only: 'si' / 'no' on custrecord_cryo_saldo_inicial. */
@@ -162,25 +167,30 @@ export async function fetchEntities(token: string | null): Promise<EntitiesResul
     canAccessCrm: Boolean(result.canAccessCrm),
     canAccessProspectos: result.canAccessProspectos,
     canAccessCobranzaCommissions: result.canAccessCobranzaCommissions,
+    contractsLimited: Boolean(result.contractsLimited),
     canAccessPostventa: result.canAccessPostventa,
     canAccessLogisticaReporte: Boolean(result.canAccessLogisticaReporte),
     canAccessAdministracion: Boolean(result.canAccessAdministracion),
     canAccessMedicosArgentina: Boolean(result.canAccessMedicosArgentina),
+    canAccessAreaCommissions: Boolean(result.canAccessAreaCommissions),
     canAccessAsistencia: Boolean(result.canAccessAsistencia),
     canManagePricing: Boolean(result.canManagePricing),
+    canAccessDomiciliacion: Boolean(result.canAccessDomiciliacion),
   };
 }
 
 /** Reporte Administración - anualidades by due-month cosecha and country, months as YYYY-MM. */
-export async function fetchAnualidadesReport(token: string | null, from: string, to: string): Promise<AnualidadesReport> {
+export async function fetchAnualidadesReport(token: string | null, from: string, to: string, empresa = ''): Promise<AnualidadesReport> {
   const query = new URLSearchParams({ from, to });
+  if (empresa) query.set('empresa', empresa);
   const result = await apiFetch<{ success: boolean; data: AnualidadesReport }>(`/reports/administracion/anualidades?${query.toString()}`, { token });
   return result.data;
 }
 
 /** Reporte Administración - anualidades that start / are charged / end per month and country. */
-export async function fetchAnualidadesFlujoReport(token: string | null, from: string, to: string): Promise<AnualidadesFlujoReport> {
+export async function fetchAnualidadesFlujoReport(token: string | null, from: string, to: string, empresa = ''): Promise<AnualidadesFlujoReport> {
   const query = new URLSearchParams({ from, to });
+  if (empresa) query.set('empresa', empresa);
   const result = await apiFetch<{ success: boolean; data: AnualidadesFlujoReport }>(`/reports/administracion/anualidades/flujo?${query.toString()}`, { token });
   return result.data;
 }
@@ -469,8 +479,9 @@ export async function fetchEntityExportCsv(
 }
 
 /** Distinct subsidiary ids for this entity's filter dropdown - empty for entities with no subsidiary column synced. */
-export async function fetchSubsidiaryOptions(token: string | null, entityKey: ReportEntityKey): Promise<string[]> {
-  const result = await apiFetch<ApiSuccess<string[]>>(`/reports/${entityKey}/subsidiaries`, { token });
+/** `scope: 'commissions'` (contracts only) adds the subsidiarias of Otros Contratos and FCells sales. */
+export async function fetchSubsidiaryOptions(token: string | null, entityKey: ReportEntityKey, scope?: 'commissions'): Promise<string[]> {
+  const result = await apiFetch<ApiSuccess<string[]>>(`/reports/${entityKey}/subsidiaries${scope ? `?scope=${scope}` : ''}`, { token });
   return result.data;
 }
 
@@ -739,10 +750,11 @@ export async function fetchEmployeeLevels(token: string | null): Promise<Employe
 export interface EmployeeLevelsInput {
   nivel_contratos: string | null;
   nivel_otros_contratos: string | null;
+  nivel_fcells: string | null;
 }
 
-/** Assigns (or clears, with null) both of one employee's niveles at once - Contratos and Otros
- * Contratos sales don't sum together for tier resolution, so each has its own nivel. */
+/** Assigns (or clears, with null) every one of an employee's niveles at once - Contratos, Otros
+ * Contratos and FCells sales don't sum together for tier resolution, so each has its own nivel. */
 export async function updateEmployeeLevel(token: string | null, employeeId: string, input: EmployeeLevelsInput): Promise<void> {
   await apiFetch('/reports/commission-levels/employees/' + encodeURIComponent(employeeId), {
     token,
@@ -772,6 +784,16 @@ export async function upsertCommissionTier(token: string | null, input: UpsertCo
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+  });
+}
+
+/** Marks the tier as its nivel's meta (the nivel's other tiers are unmarked), or unmarks it. */
+export async function setCommissionTierMeta(token: string | null, id: number, esMeta: boolean): Promise<void> {
+  await apiFetch(`/reports/commission-levels/tiers/${id}/meta`, {
+    token,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ es_meta: esMeta }),
   });
 }
 
@@ -1286,12 +1308,18 @@ export interface WorkPlanTarget {
   vendedor?: string;
 }
 
+export interface WorkPlanHeaderInput {
+  puesto: string | null;
+  objetivos: string[];
+  titulo?: string | null;
+}
+
 function jsonRequest(token: string | null, method: string, body: unknown) {
   return { token, method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
-/** Gerente only: the plan's puesto and free-text objetivos. */
-export async function saveWorkPlanHeader(token: string | null, target: WorkPlanTarget, input: { puesto: string | null; objetivos: string[] }): Promise<void> {
+/** Gerente only: the plan's puesto, "Objetivo del mes" title (omit to keep it) and free-text objetivos. */
+export async function saveWorkPlanHeader(token: string | null, target: WorkPlanTarget, input: WorkPlanHeaderInput): Promise<void> {
   await apiFetch('/reports/work-plans/header', jsonRequest(token, 'PUT', { ...target, ...input }));
 }
 
@@ -1342,7 +1370,7 @@ export async function fetchWorkPlanTeamExport(token: string | null, month: numbe
 }
 
 /** Gerente only: monthly metas, applied from the target month on. */
-export async function saveWorkPlanGoals(token: string | null, target: WorkPlanTarget, goal: { visitas: number; prospectos: number }): Promise<void> {
+export async function saveWorkPlanGoals(token: string | null, target: WorkPlanTarget, goal: { visitas: number; prospectos: number; unidades?: number | null }): Promise<void> {
   await apiFetch('/reports/work-plans/goals', jsonRequest(token, 'PUT', { ...target, ...goal }));
 }
 
@@ -1388,10 +1416,46 @@ export async function fetchHrEmployees(token: string | null): Promise<HrEmployee
   return result.data;
 }
 
+export interface VacacionesRow {
+  id: number;
+  name: string;
+  area: string;
+  manager: string | null;
+  location: string | null;
+  hired_on: string | null;
+  policy: string | null;
+  tomados: number;
+  pendientes: number | null;
+  total: number | null;
+  /** Estimated (Mexico 18-month policy) - null when nothing expires / not applicable. */
+  vencimiento: { dias: number; fecha: string } | null;
+  permisos: Array<{ tipo: string; cantidad: number; unidad: string }>;
+}
+
+export interface VacacionesReport {
+  year: number;
+  today: string;
+  scope: { mode: 'company' | 'team'; managerId: number | null; label: string };
+  managers: Array<{ id: number; name: string }>;
+  rows: VacacionesRow[];
+}
+
+/** HR report "Vacaciones" - same scoping as Asistencia (the caller's team, or the company / a chosen team for HR). */
+export async function fetchVacaciones(token: string | null, year: number, managerId: number | null): Promise<VacacionesReport> {
+  const q = `year=${year}${managerId ? `&managerId=${managerId}` : ''}`;
+  const result = await apiFetch<{ success: true; data: VacacionesReport }>(`/reports/asistencia/vacaciones?${q}`, { token });
+  return result.data;
+}
+
 /** Reporte Asistencia for [from, to] - the server scopes it to the caller's team (or the whole
  * company / a chosen manager's team for HR and admins). */
 export async function fetchAsistencia(token: string | null, from: string, to: string, managerId: number | null): Promise<AsistenciaReport> {
   const q = `from=${from}&to=${to}${managerId ? `&managerId=${managerId}` : ''}`;
   const result = await apiFetch<AsistenciaResponse>(`/reports/asistencia?${q}`, { token });
   return result.data;
+}
+
+/** The signed-in user's own Logística tickets - status, guía, paquetería (Zammad sync, every 15 min). */
+export async function fetchMyLogisticaTickets(token: string | null): Promise<MyLogisticaTicketsResponse> {
+  return apiFetch<MyLogisticaTicketsResponse>('/reports/logistica/mis-tickets', { token });
 }

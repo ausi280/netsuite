@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchCalendar, fetchCrmAlerts, fetchCrmMeta, fetchLead, fetchLeads, fetchTaskBoard, type LeadFiltersState } from '../api/crmApi';
+import { fetchCalendar, fetchComercialDashboard, fetchCrmAlerts, fetchCrmDashboard, fetchDashboardLeads, fetchCrmMeta, fetchLead, fetchLeads, fetchTaskBoard, type DrillQuery, type LeadFiltersState } from '../api/crmApi';
 import { useApiToken } from '../auth/useApiToken';
 
 export function useCrmMeta() {
@@ -55,5 +55,27 @@ export function useCrmMutation<TVars, TResult = void>(fn: (token: string | null,
       queryClient.invalidateQueries({ queryKey: ['crm'] });
       queryClient.invalidateQueries({ queryKey: ['work-plan'] });
     },
+  });
+}
+
+/** Dashboard de leads - 'crm' = the caller's scope; 'comercial' = the whole company (Reporte Comercial). */
+export function useLeadsDashboard(kind: 'crm' | 'comercial', from: string, to: string) {
+  const { getAccessToken } = useApiToken();
+  return useQuery({
+    queryKey: [kind === 'crm' ? 'crm' : 'comercial-dashboard', 'dashboard', from, to],
+    queryFn: async () => (kind === 'crm' ? fetchCrmDashboard : fetchComercialDashboard)(await getAccessToken(), from, to),
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+  });
+}
+
+/** The leads behind one number of the Dashboard de leads (null = closed). */
+export function useDashboardLeads(kind: 'crm' | 'comercial', from: string, to: string, q: DrillQuery | null) {
+  const { getAccessToken } = useApiToken();
+  return useQuery({
+    queryKey: [kind === 'crm' ? 'crm' : 'comercial-dashboard', 'dashboard-leads', from, to, q],
+    queryFn: async () => fetchDashboardLeads(await getAccessToken(), kind, from, to, q as DrillQuery),
+    enabled: q !== null,
+    staleTime: 60 * 1000,
   });
 }

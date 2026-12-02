@@ -7,7 +7,7 @@ import { canManage, canView, isManager, resolveCommercialScope, type CommercialS
 import { PLAN_APPROVED_ACTION, listAudit, listPlanChangesSinceApproval, logAudit } from './crmAudit';
 import { csvRow } from './csvExport';
 import { MAX_SIGNATURE_LENGTH, VISIT_KINDS, getVisitForAccess, listPlanVisits, registerVisit } from './salesVisitsRepository';
-import { getGoalHistory, getProgress, getTeamPlans, saveGoal } from './salesWorkPlanProgressRepository';
+import { getGoalHistory, getGoalsFor, getProgress, getTeamPlans, getVentasSinMeta, saveGoal } from './salesWorkPlanProgressRepository';
 import {
   ACTIVITY_STATES,
   ACTIVITY_TYPES,
@@ -23,6 +23,7 @@ import {
   getWorkPlan,
   listPlanVendedores,
   listVendedoresByIds,
+  personName,
   registerPlanChange,
   saveWorkPlanHeader,
   searchHospitales,
@@ -233,14 +234,18 @@ export async function saveWorkPlanHeaderRoute(req: Request, res: Response): Prom
   const objetivos = Array.isArray(body.objetivos)
     ? body.objetivos.filter((o): o is string => typeof o === 'string' && o.trim() !== '').map((o) => o.trim().slice(0, 300))
     : [];
-  await saveWorkPlanHeader(knex, access.vendedorId, period.year, period.month, { puesto: optionalString(body.puesto, 100), objetivos });
+  // titulo = "Objetivo del mes": '' / null clears it, omitted keeps the current one.
+  const titulo = body.titulo === undefined ? undefined : optionalString(body.titulo, 200);
+  await saveWorkPlanHeader(knex, access.vendedorId, period.year, period.month, { puesto: optionalString(body.puesto, 100), objetivos, titulo });
   const planId = await ensurePlan(knex, access.vendedorId, period.year, period.month);
-  await logAudit(knex, req, { entity: 'work_plan', entityId: planId, action: 'Objetivos actualizados', detail: objetivos.join(' · ') || null });
+  const detail = [titulo ? `Objetivo del mes: ${titulo}` : null, ...objetivos].filter(Boolean).join(' · ');
+  await logAudit(knex, req, { entity: 'work_plan', entityId: planId, action: 'Objetivos actualizados', detail: detail || null });
   res.status(200).json({ success: true });
 }
 
-/** PUT /api/reports/work-plans/goals — body { vendedor, month, year, visitas, prospectos }. Gerente
- * only. Applies from that month on, until changed again. */
+/** PUT /api/reports/work-plans/goals — body { vendedor, month, year, visitas, prospectos, unidades? }.
+ * Gerente only. Applies from that month on, until changed again. unidades (venta en unidades) is
+ * optional: '' / null clears it; omitted keeps the one in force, so an older client can't wipe it. */
 export async function saveWorkPlanGoalsRoute(req: Request, res: Response): Promise<void> {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const access = await resolvePlanAccess(req, body.vendedor);
@@ -251,13 +256,22 @@ export async function saveWorkPlanGoalsRoute(req: Request, res: Response): Promi
   const visitas = Number(body.visitas);
   const prospectos = Number(body.prospectos);
   if (![visitas, prospectos].every((n) => Number.isInteger(n) && n >= 0 && n <= 1000)) return fail(res, 400, 'Captura números enteros entre 0 y 1000.');
+  let unidades: number | null;
+  if (body.unidades === undefined) {
+    unidades = (await getGoalsFor(knex, [access.vendedorId], period.year, period.month)).get(access.vendedorId)?.unidades ?? null;
+  } else if (body.unidades === null || body.unidades === '') {
+    unidades = null;
+  } else {
+    unidades = Number(body.unidades);
+    if (!Number.isInteger(unidades) || unidades < 0 || unidades > 1000) return fail(res, 400, 'Captura números enteros entre 0 y 1000.');
+  }
 
-  await saveGoal(knex, access.vendedorId, period.year, period.month, { visitas, prospectos }, actor(req).email);
+  await saveGoal(knex, access.vendedorId, period.year, period.month, { visitas, prospectos, unidades }, actor(req).email);
   await logAudit(knex, req, {
     entity: 'sales_goal',
     entityId: access.vendedorId,
     action: 'Meta mensual asignada',
-    detail: `Desde ${MONTHS[period.month - 1]} ${period.year}: ${visitas} visitas médicas · ${prospectos} prospectos`,
+    detail: `Desde ${MONTHS[period.month - 1]} ${period.year}: ${visitas} visitas médicas · ${prospectos} prospectos${unidades === null ? '' : ` · ${unidades} unidades`}`,
   });
   res.status(200).json({ success: true });
 }
@@ -538,7 +552,7 @@ export async function exportWorkPlanTeamRoute(req: Request, res: Response): Prom
   sendCsv(
     res,
     `plan-de-trabajo-equipo-${period.year}-${String(period.month).padStart(2, '0')}.csv`,
-    ['Vendedor', 'Aprobado', 'Actividades', 'Otras actividades', 'Meta visitas', 'Visitas planeadas', 'Visitas realizadas', 'Visitas vencidas', 'Meta prospectos', 'Prospectos', 'Meta venta CORE', 'Venta CORE', 'Meta venta Genética', 'Venta Genética'],
+    ['Vendedor', 'Aprobado', 'Actividades', 'Otras actividades', 'Meta visitas', 'Visitas planeadas', 'Visitas realizadas', 'Visitas vencidas', 'Meta prospectos', 'Prospectos', 'Meta venta CORE', 'Venta CORE', 'Meta venta Genética', 'Venta Genética', 'Venta CORE facturado general', 'Meta unidades', 'Unidades'],
     rows.map((r) => [
       r.nombre,
       r.aprobacion_at ? `Sí (${r.aprobado_por_nombre ?? ''})` : 'No',
@@ -554,6 +568,9 @@ export async function exportWorkPlanTeamRoute(req: Request, res: Response): Prom
       num(r.progress.venta_core.real),
       num(r.progress.venta_genetica.meta),
       num(r.progress.venta_genetica.real),
+      num(r.progress.venta_core_facturado.real),
+      num(r.progress.venta_unidades.meta),
+      num(r.progress.venta_unidades.real),
     ]),
   );
 }
@@ -576,3 +593,73 @@ export async function searchWorkPlanCatalogRoute(req: Request, res: Response): P
   res.status(200).json({ success: true, data });
 }
 
+
+/**
+ * GET /api/reports/crm/metas?month&year — "Metas del equipo": meta vs real per vendedor (visitas
+ * médicas, prospectos subidos, venta CORE / Genética). A gerente / Dirección sees their vendedores
+ * and can change the metas; a vendedor sees their own.
+ */
+export async function getTeamGoalsRoute(req: Request, res: Response): Promise<void> {
+  const period = parseMonthYear(req.query as Record<string, unknown>);
+  if (!period) return fail(res, 400, 'Provide a valid ?month=1-12 and ?year=YYYY.');
+  const scope = await resolveCommercialScope(knex, req);
+  if (!scope) return fail(res, 403, 'No tienes acceso a las metas comerciales.');
+  const manager = isManager(scope);
+  const vendedores = manager
+    ? (await scopeVendedores(scope)).filter((v) => v.netsuite_id !== scope.selfVendedorId)
+    : scope.selfVendedorId
+      ? await listVendedoresByIds(knex, [scope.selfVendedorId])
+      : [];
+  const { rows, legacyOk } = await getTeamPlans(knex, getLegacyDb(), vendedores, period.year, period.month);
+  // Whole-company viewers (Dirección / Callcenter): CORE sales by sellers without a meta (franquicias,
+  // comisionistas) also count toward the team's facturado general. A gerente's own team doesn't get
+  // them - those sales aren't theirs. null = not applicable / legacy CRM unreachable.
+  let sinMeta: Awaited<ReturnType<typeof getVentasSinMeta>> | null = null;
+  if (scope.kind === 'all' && legacyOk) {
+    try {
+      sinMeta = await getVentasSinMeta(knex, getLegacyDb(), rows.map((r) => r.vendedor_id), period.year, period.month);
+    } catch (error) {
+      console.error('metas: ventas sin meta unavailable', error);
+    }
+  }
+
+  // Puesto: the month's plan, or the vendedor's latest earlier one.
+  const ids = rows.map((r) => r.vendedor_id);
+  const puestos = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 1000) {
+    const ps = (await knex('sales_work_plans')
+      .whereIn('vendedor_id', ids.slice(i, i + 1000))
+      .whereNotNull('puesto')
+      .andWhereRaw('year * 100 + month <= ?', [period.year * 100 + period.month])
+      .orderByRaw('year * 100 + month DESC')
+      .select('vendedor_id', 'puesto')) as Array<{ vendedor_id: string; puesto: string }>;
+    ps.forEach((p) => puestos.has(p.vendedor_id) || puestos.set(p.vendedor_id, p.puesto));
+  }
+  // "Asignada por": the email that saved the meta, shown by name.
+  const emails = [...new Set(rows.map((r) => r.goal?.set_by?.toLowerCase()).filter((e): e is string => Boolean(e)))];
+  const names = new Map<string, string>();
+  if (emails.length) {
+    const es = (await knex('netsuite_employees')
+      .whereRaw(`LOWER(email) IN (${emails.map(() => '?').join(',')})`, emails)
+      .select('email', 'entityid')) as Array<{ email: string; entityid: string | null }>;
+    es.forEach((e) => names.set(e.email.toLowerCase(), personName(e.entityid)));
+  }
+
+  res.status(200).json({
+    success: true,
+    data: rows.map((r) => ({
+      ...r,
+      puesto: puestos.get(r.vendedor_id) ?? null,
+      set_by_nombre: r.goal?.set_by ? names.get(r.goal.set_by.toLowerCase()) || r.goal.set_by : null,
+    })),
+    canEdit: manager && canManageGoals(scope),
+    sinMeta,
+    legacyOk,
+    today: mexicoToday(),
+  });
+}
+
+/** Callcenter (all, not a manager) sees but doesn't assign; gerentes and Dirección assign. */
+function canManageGoals(scope: CommercialScope): boolean {
+  return scope.kind === 'team' || (scope.kind === 'all' && scope.manager);
+}

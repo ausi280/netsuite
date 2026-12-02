@@ -8,6 +8,7 @@ import { DashBars, DashCombo, DashDonut, DashGrouped, DashLine, HlTitle, type Ba
 import { useHrEmployees } from '../hooks/useHrEmployees';
 import { useEntities } from '../hooks/useEntities';
 import { AsistenciaView } from '../components/hr/AsistenciaView';
+import { VacacionesView } from '../components/hr/VacacionesView';
 import { useHrLeave } from '../hooks/useHrLeave';
 import { useHrDaily } from '../hooks/useHrDaily';
 import {
@@ -954,8 +955,10 @@ export function HrReportPage() {
   const access = useEntities();
   const canHr = Boolean(access.data?.canAccessHr);
   const canAsistencia = Boolean(access.data?.canAccessAsistencia);
-  const [chosen, setModule] = useState<'headcount' | 'hhrr' | 'asistencia' | null>(null);
+  const [chosen, setModule] = useState<'headcount' | 'hhrr' | 'asistencia' | 'vacaciones' | null>(null);
   const module = chosen ?? (canHr || !canAsistencia ? 'headcount' : 'asistencia');
+  // Asistencia and Vacaciones load their own data (scoped to the viewer's team), not the HR dataset.
+  const peopleModule = module === 'asistencia' || module === 'vacaciones';
   const { data, isLoading, isError, error, refetch } = useHrEmployees(canHr);
 
   useEffect(() => {
@@ -1021,14 +1024,20 @@ export function HrReportPage() {
               {t.modAsistencia}
             </button>
           ) : null}
+          {canAsistencia ? (
+            <button type="button" className={cx(s.moduleBtn, module === 'vacaciones' && s.moduleBtnActive)} onClick={() => setModule('vacaciones')}>
+              {t.modVacaciones}
+            </button>
+          ) : null}
         </div>
 
         {access.isLoading ? <LoadingState label={t.loading} /> : null}
         {module === 'asistencia' && canAsistencia ? <AsistenciaView lang={lang} /> : null}
-        {module !== 'asistencia' && canHr && isLoading && !data ? <LoadingState label={t.loading} /> : null}
-        {module !== 'asistencia' && isError ? <ErrorState message={error instanceof Error ? error.message : t.loadError} onRetry={() => refetch()} /> : null}
-        {module !== 'asistencia' && data && emps.length === 0 ? <EmptyState message={t.noData} /> : null}
-        {module !== 'asistencia' && data && emps.length > 0 ? (
+        {module === 'vacaciones' && canAsistencia ? <VacacionesView lang={lang} /> : null}
+        {!peopleModule && canHr && isLoading && !data ? <LoadingState label={t.loading} /> : null}
+        {!peopleModule && isError ? <ErrorState message={error instanceof Error ? error.message : t.loadError} onRetry={() => refetch()} /> : null}
+        {!peopleModule && data && emps.length === 0 ? <EmptyState message={t.noData} /> : null}
+        {!peopleModule && data && emps.length > 0 ? (
           module === 'headcount' ? (
             <HeadcountView ctx={ctx} emps={emps} months={months} />
           ) : (

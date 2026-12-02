@@ -61,6 +61,7 @@ export type PermissionKey =
   | 'logistica_reporte'
   | 'administracion'
   | 'medicos_argentina'
+  | 'comisiones_areas'
   | 'asistencia'
   | 'crm_all';
 
@@ -133,6 +134,9 @@ export interface EntitiesResponse {
   canAccessCrm?: boolean;
   canAccessProspectos: boolean;
   canAccessCobranzaCommissions: boolean;
+  /** Contratos reached only through cobranza access (Comisiones de cobranza): list, contract view
+   * and estado de cuenta - no export, edit, notes or other Contratos reports. */
+  contractsLimited?: boolean;
   canAccessPostventa: boolean;
   /** Reporte de tickets de Logística - the standalone 'logistica_reporte' grant (or admin). */
   canAccessLogisticaReporte?: boolean;
@@ -140,10 +144,14 @@ export interface EntitiesResponse {
   canAccessAdministracion: boolean;
   /** Médicos Argentina - the standalone 'medicos_argentina' grant (or admin); shows bank data. */
   canAccessMedicosArgentina: boolean;
+  /** Comisiones por área (Post Venta, Call Center) - the 'comisiones_areas' grant (or admin). */
+  canAccessAreaCommissions?: boolean;
   /** Reporte Asistencia - HR/admin/'asistencia' grant (whole company), or any PeopleForce manager (own team). */
   canAccessAsistencia?: boolean;
   /** "Descuentos por años" - a fixed allowlist of two people on the API (not implied by isAdmin). */
   canManagePricing: boolean;
+  /** Cobranza · Domiciliación por cliente - same two-person allowlist as canManagePricing. */
+  canAccessDomiciliacion?: boolean;
 }
 
 export interface AdministracionStatusCount {
@@ -162,6 +170,7 @@ export interface AdministracionBrandStorage {
 }
 
 export interface AdministracionFcellsCount {
+  subsidiaria: string;
   country: string;
   category: string;
   status: string;
@@ -169,6 +178,7 @@ export interface AdministracionFcellsCount {
 }
 
 export interface AdministracionPlacentaCount {
+  subsidiaria: string;
   country: string;
   status: string;
   n: number;
@@ -279,6 +289,8 @@ export interface WorkPlanActivity extends WorkPlanActivityInput {
 export interface WorkPlanGoal {
   visitas: number;
   prospectos: number;
+  /** Venta en unidades (CORE contracts) - null = not assigned. */
+  unidades: number | null;
   desde_year: number;
   desde_month: number;
   set_by: string | null;
@@ -296,6 +308,10 @@ export interface WorkPlanProgress {
   prospectos: WorkPlanMetaProgress;
   venta_core: WorkPlanMetaProgress;
   venta_genetica: WorkPlanMetaProgress;
+  /** CORE "facturado general": every CORE sale in full (multi-year packages included), sin IVA - no meta. */
+  venta_core_facturado: WorkPlanMetaProgress;
+  /** CORE contracts sold vs the unidades meta. */
+  venta_unidades: WorkPlanMetaProgress;
 }
 
 export interface WorkPlanVisit {
@@ -332,6 +348,8 @@ export interface WorkPlan {
   year: number;
   month: number;
   puesto: string | null;
+  /** "Objetivo del mes": free title the gerencia sets for this month. */
+  titulo: string | null;
   /** Free-text objetivos set by the gerencia for this month. */
   objetivos: string[];
   /** Venta goals from the vendedor's niveles (first tier, with IVA) - never captured by hand. */
@@ -943,8 +961,16 @@ export interface VendedorCommissionGroup {
   /** Sum of every otros-contrato's tier_commission - its own separate transaction from
    * contracts_commission. Null when redacted. */
   otros_contratos_commission: number | null;
-  /** contracts_commission + otros_contratos_commission - shown for convenience, not itself a
-   * payout. Null when redacted. */
+  /** FCells sales (FCells invoice lines, tied to the FCells contract and its vendedor) - their own third commission, under
+   * nivel_fcells, never also listed in otros_contratos. */
+  nivel_fcells: string | null;
+  total_ventas_fcells_periodo: number | null;
+  tier_percentage_fcells: number | null;
+  fcells: OtrosContratoCommission[];
+  fcells_count: number;
+  fcells_commission: number | null;
+  /** contracts_commission + otros_contratos_commission + fcells_commission - shown for convenience,
+   * not itself a payout. Null when redacted. */
   total_commission: number | null;
 }
 
@@ -957,6 +983,8 @@ export interface EmployeeLevel {
    * together for tier resolution, so each has its own nivel. */
   nivel_contratos: string | null;
   nivel_otros_contratos: string | null;
+  /** FCells sales' own nivel - independent from the other two. */
+  nivel_fcells: string | null;
 }
 
 export interface CommissionLevelTier {
@@ -964,6 +992,8 @@ export interface CommissionLevelTier {
   nivel: string;
   min_amount: number;
   percentage: number;
+  /** This tier is the nivel's monthly sales goal (Metas / Plan de trabajo) - at most one per nivel. */
+  es_meta: boolean;
 }
 
 export interface CommissionsResponse {
@@ -1659,6 +1689,12 @@ export interface LogisticaContractOption {
   titular_telefono: string | null;
   padres_nombre: string | null;
   padres_celular: string | null;
+  /** Paquete contratado option from its active NetSuite services (SCU, SCU+TCU, ...). */
+  paquete: string | null;
+  /** Titular's address, one line. */
+  domicilio: string | null;
+  /** YYYY-MM-DD, from CryoWeb. */
+  fecha_probable_parto: string | null;
 }
 
 export interface ApiError {
@@ -1813,6 +1849,8 @@ export interface AsistenciaDay {
   lunchOut: string | null;
   lunchIn: string | null;
   ho: boolean;
+  /** Tipo de registro: "Home Office" (remote check type), "Oficina · CryoHoldco" (Sesame office), another check type's name, or "Sin oficina". */
+  tipo: string;
   workedMin: number;
   origin: string | null;
 }
@@ -1884,4 +1922,33 @@ export interface MedicosArgentinaReport {
   to: string;
   tarifas: Array<{ min: number; label: string; rate: number }>;
   months: MedicoArMonth[];
+}
+
+/** One of the signed-in user's own Logística tickets (GET /reports/logistica/mis-tickets). */
+export interface MyLogisticaTicket {
+  id: string;
+  number: string | null;
+  marca: string | null;
+  tipo: string | null;
+  /** Zammad state as-is: Abierto / En Proceso / Resuelto / Cerrado. */
+  estado: string | null;
+  estado_resumen: 'nuevo' | 'enProceso' | 'cerrado' | 'resuelto';
+  prioridad: string | null;
+  responsable: string | null;
+  guia: string | null;
+  paqueteria: string | null;
+  costo_guia: number | null;
+  zona: string | null;
+  folio: string | null;
+  fecha_posible_parto: string | null;
+  urgente: boolean;
+  creado: string | null;
+  actualizado: string | null;
+  cerrado: string | null;
+}
+
+export interface MyLogisticaTicketsResponse {
+  success: true;
+  tickets: MyLogisticaTicket[];
+  syncedAt: string | null;
 }

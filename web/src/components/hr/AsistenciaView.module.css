@@ -151,7 +151,8 @@
 /* Cards */
 .row2 {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* Asistencia por estatus | Tipo de registro (center) | Retardos por colaborador */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
   gap: 22px;
 }
 .card {

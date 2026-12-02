@@ -12,6 +12,8 @@ import styles from './ContractDossierView.module.css';
 
 interface ContractDossierViewProps {
   dossier: ContractDossier;
+  /** Hides "Editar" - for callers who only see Contratos through cobranza access. */
+  readOnly?: boolean;
 }
 
 function activityLabel(isinactive: unknown): string {
@@ -78,7 +80,7 @@ const ANNUITY_COLUMNS: SimpleColumn<AnnuityRow>[] = [
   { key: 'activo', header: 'Activo', render: (r) => activityLabel(r.isinactive) },
 ];
 
-export function ContractDossierView({ dossier }: ContractDossierViewProps) {
+export function ContractDossierView({ dossier, readOnly = false }: ContractDossierViewProps) {
   const { contract, services, annuities } = dossier;
 
   const [isEditing, setIsEditing] = useState(false);
@@ -145,7 +147,7 @@ export function ContractDossierView({ dossier }: ContractDossierViewProps) {
       <div className={styles.card}>
         <div className={styles.cardHeader}>
           <h2 className={styles.cardTitle}>Sistema Anterior y Vendedor</h2>
-          {!isEditing ? (
+          {!isEditing && !readOnly ? (
             <button type="button" className={styles.editButton} onClick={startEditing}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path d="M12 20h9" />

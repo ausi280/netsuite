@@ -79,6 +79,66 @@ export abstract class BaseSyncService<TRaw extends RawNetSuiteRecord, TRow> impl
     return maxId;
   }
 
+  /**
+   * The watermark sync only ever sees records that still exist, so a record deleted in NetSuite
+   * would stay in the local table forever. Entities small enough to list every id cheaply override
+   * this to delete the local rows NetSuite no longer has; returns how many were removed.
+   */
+  protected async reconcileDeletions(_ctx: SyncRunContext): Promise<number> {
+    return 0;
+  }
+
+  /**
+   * Shared body of reconcileDeletions: `idQuery` must list, as column `id`, the key of every
+   * record NetSuite still has; the local key is keyColumns joined with '-'. Local rows (deleted by
+   * the table's own `id` primary key) whose key isn't listed are removed. If NetSuite answers with
+   * nothing, or with fewer than 90% of the local count, nothing is deleted: that's far more likely
+   * a NetSuite hiccup than a mass deletion.
+   */
+  protected async deleteRowsMissingFromNetSuite(
+    ctx: SyncRunContext,
+    opts: { table: string; keyColumns: string[]; idQuery: string; labelColumn?: string },
+  ): Promise<number> {
+    // NetSuite's paging over an unordered query isn't stable - pages overlap and skip rows (seen:
+    // 9,964 FCells contracts came back with 966 missing). So: always order, and refuse to delete
+    // anything if the answer has duplicates or its size doesn't match NetSuite's own count.
+    const listed = (await this.http.executeSuiteQL<{ id: string }>(`${opts.idQuery} ORDER BY 1`)).map((r) => String(r.id));
+    const keep = new Set(listed);
+    const [countRow] = await this.http.executeSuiteQL<{ n: string }>(`SELECT COUNT(*) AS n FROM (${opts.idQuery})`);
+    const expected = Number(countRow?.n);
+    const columns = ['id', ...opts.keyColumns, ...(opts.labelColumn ? [opts.labelColumn] : [])];
+    const local = (await this.db(opts.table).select(columns)) as Array<Record<string, unknown>>;
+    if (keep.size !== listed.length || keep.size !== expected) {
+      ctx.logger.warn(
+        { listed: listed.length, distinct: keep.size, expected },
+        'Skipping deleted-record reconciliation: NetSuite id list is inconsistent',
+      );
+      return 0;
+    }
+    if (keep.size === 0 || keep.size < local.length * 0.9) {
+      ctx.logger.warn({ netsuite: keep.size, local: local.length }, 'Skipping deleted-record reconciliation: NetSuite returned too few ids');
+      return 0;
+    }
+    const keyOf = (row: Record<string, unknown>) => opts.keyColumns.map((c) => String(row[c])).join('-');
+    const stale = local.filter((row) => !keep.has(keyOf(row)));
+    ctx.logger.info({ table: opts.table, netsuite: keep.size, local: local.length, stale: stale.length }, 'Deleted-record reconciliation checked');
+    for (let i = 0; i < stale.length; i += 1000) {
+      await this.db(opts.table)
+        .whereIn(
+          'id',
+          stale.slice(i, i + 1000).map((row) => row.id as number),
+        )
+        .del();
+    }
+    if (stale.length > 0) {
+      ctx.logger.info(
+        { table: opts.table, removed: stale.map((row) => `${keyOf(row)}${opts.labelColumn ? ` ${row[opts.labelColumn] ?? ''}` : ''}`.trim()) },
+        'Rows deleted in NetSuite',
+      );
+    }
+    return stale.length;
+  }
+
   async run(ctx: SyncRunContext): Promise<SyncResult> {
     if (ctx.dryRun) {
       return this.runDryRun(ctx);
@@ -191,6 +251,15 @@ export abstract class BaseSyncService<TRaw extends RawNetSuiteRecord, TRow> impl
     }
 
     const status: SyncStatus = lastError ? 'partial' : 'success';
+    if (status === 'success') {
+      // A deletion failure must not fail the sync itself - the upserts above are already committed.
+      try {
+        const removed = await this.reconcileDeletions(ctx);
+        if (removed > 0) ctx.logger.info({ removed }, 'Removed rows deleted in NetSuite');
+      } catch (error: any) {
+        ctx.logger.error({ error: error?.message ?? String(error) }, 'Deleted-record reconciliation failed');
+      }
+    }
     await this.syncState.completeRun(this.entityName, {
       status,
       watermark: maxSeenTimestamp,

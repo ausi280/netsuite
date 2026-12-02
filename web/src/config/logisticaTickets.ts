@@ -55,12 +55,16 @@ export function resolveSubformKey(marca: string, tipo: string): SubformKey | nul
 export interface CampoConfig {
   name: string;
   label: string;
-  type: 'text' | 'textarea' | 'select' | 'number' | 'date';
+  /** 'kits': a repeatable "Cantidad + Tipo de kit" list (Kit para stock) - one ticket for several kit types. */
+  type: 'text' | 'textarea' | 'select' | 'number' | 'date' | 'checkbox' | 'kits';
   options?: string[];
   required?: boolean;
   /** Only rendered/validated once another field in the same subform has this value - the "¿Qué
    * envías?" -> Medidas y peso and "¿Requiere seguro?" -> Monto reveals. */
   dependsOn?: { field: string; value: string };
+  /** The opposite of dependsOn: hidden (and not sent) while another field has this value - the
+   * Recolección "Envío yo mismo" check hides every contact/hospital field. */
+  hiddenWhen?: { field: string; value: string };
   /** Groups consecutive fields under a titled block - Remitente / Destinatario render side by side. */
   section?: 'remitente' | 'destinatario' | 'paquete';
 }
@@ -82,6 +86,14 @@ export const ZONAS = [
 /** Recolección / Envío de kit - syncs to the ticket's foliocontrato field. Free text for now. */
 const ID_CLIENTE_FIELD: CampoConfig = { name: 'id_cliente', label: 'Id Cliente', type: 'text' };
 /** Kit para stock / Material / Regalos - syncs to the ticket's zona field. */
+/** Recolección: the requester sends the sample themselves - only Id Cliente and Notas stay. A
+ * checkbox's value is 'Sí' when checked, '' otherwise. */
+/** Paquete contratado options - keep in sync with paqueteOf in api/src-ts/reporting/logisticaContractSearch.ts. */
+export const PAQUETES = ['SCU', 'SCU+TCU', 'SCU+TCU+Placenta', 'Diente', 'Otro'];
+/** Kit para stock - "Tipo de kit" options for each row of the kits list. */
+export const TIPOS_KIT = ['Placenta', 'Sangre+Tejido', 'Diente', 'Fibroblastos', 'Clarix', 'NIPT', 'Otros'];
+const ENVIO_YO_MISMO_FIELD: CampoConfig = { name: 'envio_yo_mismo', label: 'Envío yo mismo', type: 'checkbox' };
+const SI_ENVIO_YO_MISMO = { field: 'envio_yo_mismo', value: 'Sí' };
 const ZONA_FIELD: CampoConfig = { name: 'zona', label: 'Zona', type: 'select', options: ZONAS, required: true };
 
 const REMITENTE_FIELDS: CampoConfig[] = [
@@ -112,23 +124,32 @@ export const SUBFORMS: Record<SubformKey, SubformConfig> = {
     title: 'Datos de recolección',
     fields: [
       ID_CLIENTE_FIELD,
-      { name: 'nombre_mama', label: 'Nombre de mamá y celular', type: 'text', required: true },
-      { name: 'nombre_papa', label: 'Nombre de papá o contacto y celular', type: 'text' },
-      { name: 'paquete_contratado', label: 'Paquete contratado', type: 'text', required: true },
-      { name: 'hospital_habitacion', label: 'Hospital y habitación', type: 'text', required: true },
-      { name: 'ciudad', label: 'Ciudad', type: 'text', required: true },
+      ENVIO_YO_MISMO_FIELD,
+      { name: 'nombre_mama', label: 'Nombre de mamá y celular', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'nombre_papa', label: 'Nombre de papá o contacto y celular', type: 'text', hiddenWhen: SI_ENVIO_YO_MISMO },
+      {
+        name: 'paquete_contratado',
+        label: 'Paquete contratado',
+        type: 'select',
+        options: PAQUETES,
+        required: true,
+        hiddenWhen: SI_ENVIO_YO_MISMO,
+      },
+      { name: 'hospital_habitacion', label: 'Hospital y habitación', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'ciudad', label: 'Ciudad', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
       { name: 'notas', label: 'Notas', type: 'textarea' },
     ],
   },
   recoleccion_nipt: {
     title: 'Datos de recolección NIPT',
     fields: [
-      ID_CLIENTE_FIELD,
-      { name: 'clarix_privado', label: 'Clarix o Privado', type: 'select', options: ['Clarix', 'Privado'], required: true },
-      { name: 'ciudad', label: 'Ciudad', type: 'text', required: true },
+      // No Id Cliente here. "Envío yo mismo" leaves only Vía and Horario de recolección.
+      ENVIO_YO_MISMO_FIELD,
+      { name: 'clarix_privado', label: 'Clarix o Privado', type: 'select', options: ['Clarix', 'Privado'], required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'ciudad', label: 'Ciudad', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
       { name: 'via', label: 'Vía', type: 'text', required: true },
-      { name: 'nombre_cliente', label: 'Nombre cliente', type: 'text', required: true },
-      { name: 'direccion', label: 'Dirección', type: 'text', required: true },
+      { name: 'nombre_cliente', label: 'Nombre cliente', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'direccion', label: 'Dirección', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
       { name: 'horario_recoleccion', label: 'Horario de recolección', type: 'text', required: true },
     ],
     note: 'La foto (opcional) se puede adjuntar en la sección de "Adjuntos" al final del formulario.',
@@ -137,11 +158,12 @@ export const SUBFORMS: Record<SubformKey, SubformConfig> = {
     title: 'Datos de recolección',
     fields: [
       ID_CLIENTE_FIELD,
-      { name: 'nombre_medico', label: 'Nombre Médico', type: 'text', required: true },
-      { name: 'nombre_paciente', label: 'Nombre Paciente', type: 'text', required: true },
-      { name: 'servicio_contratado', label: 'Servicio contratado', type: 'text', required: true },
-      { name: 'domicilio', label: 'Domicilio', type: 'text', required: true },
-      { name: 'horario_atencion', label: 'Horario de atención', type: 'text', required: true },
+      ENVIO_YO_MISMO_FIELD,
+      { name: 'nombre_medico', label: 'Nombre Médico', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'nombre_paciente', label: 'Nombre Paciente', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'servicio_contratado', label: 'Servicio contratado', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'domicilio', label: 'Domicilio', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
+      { name: 'horario_atencion', label: 'Horario de atención', type: 'text', required: true, hiddenWhen: SI_ENVIO_YO_MISMO },
       { name: 'notas', label: 'Notas', type: 'textarea' },
     ],
   },
@@ -149,8 +171,7 @@ export const SUBFORMS: Record<SubformKey, SubformConfig> = {
     title: 'Kit para stock',
     fields: [
       ZONA_FIELD,
-      { name: 'cantidad', label: 'Cantidad', type: 'number', required: true },
-      { name: 'tipo_kit', label: 'Tipo de kit', type: 'text', required: true },
+      { name: 'kits', label: 'Kits', type: 'kits', required: true },
       { name: 'domicilio_entrega', label: 'Domicilio de entrega', type: 'text', required: true },
       { name: 'notas', label: 'Notas', type: 'textarea' },
     ],
@@ -171,7 +192,7 @@ export const SUBFORMS: Record<SubformKey, SubformConfig> = {
       ID_CLIENTE_FIELD,
       { name: 'nombre_mama', label: 'Nombre de mamá y celular', type: 'text', required: true },
       { name: 'nombre_papa', label: 'Nombre de papá o contacto y celular', type: 'text' },
-      { name: 'paquete_contratado', label: 'Paquete contratado', type: 'text', required: true },
+      { name: 'paquete_contratado', label: 'Paquete contratado', type: 'select', options: PAQUETES, required: true },
       { name: 'fecha_probable_parto', label: 'Fecha probable de parto', type: 'date', required: true },
       { name: 'domicilio_entrega', label: 'Domicilio de entrega', type: 'text', required: true },
       { name: 'entre_calles', label: 'Entre calles', type: 'text', required: true },

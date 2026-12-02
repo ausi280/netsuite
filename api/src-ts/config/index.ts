@@ -49,6 +49,8 @@ const DEFAULT_CRON: Record<SyncEntityName, string> = {
   // every 30 minutes keeps cobranzaCommissionsRepository.ts's "was this invoice paid" check
   // reasonably fresh without adding real NetSuite API load.
   paymentInvoiceLink: '*/30 * * * *',
+  // FCells invoice lines (the FCells sale amounts for the commissions report) - same 4-hour batch.
+  fcellsInvoiceLine: '35 3,7,11,15,19,23 * * *',
   // NetSuite leads (Argentina's prospectos for the Reporte de Marketing) - same 4-hour batch as
   // the other ERP entities.
   lead: '15 3,7,11,15,19,23 * * *',
@@ -115,6 +117,7 @@ function buildSyncConfig(raw: Partial<ErpSyncConfig> | undefined): ErpSyncConfig
     PEOPLEFORCE_EMPLOYEE: mergeEntityConfig('peopleforceEmployee', raw?.PEOPLEFORCE_EMPLOYEE),
     PEOPLEFORCE_LEAVE_REQUEST: mergeEntityConfig('peopleforceLeaveRequest', raw?.PEOPLEFORCE_LEAVE_REQUEST),
     PAYMENT_INVOICE_LINK: mergeEntityConfig('paymentInvoiceLink', raw?.PAYMENT_INVOICE_LINK),
+    FCELLS_INVOICE_LINE: mergeEntityConfig('fcellsInvoiceLine', raw?.FCELLS_INVOICE_LINE),
     LEAD: mergeEntityConfig('lead', raw?.LEAD),
     CURRENCY: mergeEntityConfig('currency', raw?.CURRENCY),
     DOMICILIACION: mergeEntityConfig('domiciliacion', raw?.DOMICILIACION),

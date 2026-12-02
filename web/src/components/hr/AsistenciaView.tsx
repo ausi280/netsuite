@@ -147,6 +147,8 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
   const [sort, setSort] = useState<'name' | 'late'>('name');
   const [anon, setAnon] = useState(false);
   const [managerId, setManagerId] = useState<number | null>(null);
+  // One collaborator's history only ('' = everyone in scope).
+  const [empId, setEmpId] = useState('');
   const [detail, setDetail] = useState<{ row: Row; cell: Cell } | null>(null);
   const dlg = useRef<HTMLDialogElement>(null);
 
@@ -156,7 +158,9 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
   const rows: Row[] = useMemo(() => {
     if (!data) return [];
     const isWorkday = makeIsWorkday(data.dayVolume);
-    return data.employees.map((e, idx) => {
+    // idx stays the position in the full list, so anonymized names don't change with the filter.
+    return data.employees.flatMap((e, idx) => {
+      if (empId && e.id !== empId) return [];
       const cells = days.map((d) => buildCell(data, e, d, tol, grave, isWorkday));
       const st = { ok: 0, late: 0, grave: 0, miss: 0, leave: 0, na: 0, ho: 0, noOut: 0, lateMin: 0, evalu: 0 };
       cells.forEach((c) => {
@@ -166,9 +170,9 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
         if (c.ho) st.ho += 1;
         if (c.noOut) st.noOut += 1;
       });
-      return { e, idx, cells, s: st };
+      return [{ e, idx, cells, s: st }];
     });
-  }, [data, days, tol, grave]);
+  }, [data, days, tol, grave, empId]);
 
   const displayName = (r: Row) => (anon ? `${t.anonName} ${String(r.idx + 1).padStart(3, '0')}` : r.e.name);
   const isCompany = data?.scope.mode === 'company';
@@ -206,7 +210,7 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
           c.sched?.name ?? '',
           l,
           (c.st === 'late' || c.st === 'grave') && c.diff !== null ? c.diff : '',
-          c.rec ? (c.ho ? t.homeOffice : t.onSite) : '',
+          c.rec?.tipo ?? '',
           c.leaveType ?? '',
         ]);
       }),
@@ -218,6 +222,72 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+
+  // ---- Check-outs and overtime: every day with a recorded check-out (days still open don't count).
+  // Overtime = worked time beyond that day's scheduled minutes, when the schedule has them.
+  const outDays = rows.flatMap((r) =>
+    r.cells
+      .filter((c) => c.rec && c.rec.out !== null && !c.enCurso)
+      .map((c) => {
+        const rec = c.rec as AsistenciaDay;
+        const sched = c.sched?.minutes ?? 0;
+        return { r, c, rec, outMin: (toMin(rec.out) as number) + (rec.outNextDay ? 1440 : 0), sched, extra: sched > 0 ? Math.max(0, rec.workedMin - sched) : 0 };
+      }),
+  );
+  const outByEmp = rows
+    .map((r) => {
+      const list = outDays.filter((o) => o.r === r);
+      return {
+        r,
+        n: list.length,
+        avgOut: list.length ? Math.round(list.reduce((a, o) => a + o.outMin, 0) / list.length) : null,
+        daysExtra: list.filter((o) => o.extra > 0).length,
+        extra: list.reduce((a, o) => a + o.extra, 0),
+      };
+    })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.extra - a.extra || displayName(a.r).localeCompare(displayName(b.r)));
+  const clock = (min: number) => `${String(Math.floor((min % 1440) / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+  const downloadOutCSV = () => {
+    const out: Array<Array<string | number>> = [t.csvOutHead];
+    outDays.forEach((o) =>
+      out.push([
+        o.r.e.manager ?? t.noManager,
+        displayName(o.r),
+        o.r.e.dept,
+        o.c.d,
+        DAYS[dow(o.c.d)],
+        o.rec.in,
+        o.rec.out ?? '',
+        o.rec.outNextDay ? addDays(o.c.d, 1) : o.c.d,
+        o.rec.tipo,
+        o.c.sched?.name ?? '',
+        hm(o.rec.workedMin),
+        o.sched ? hm(o.sched) : '',
+        o.extra ? hm(o.extra) : '',
+      ]),
+    );
+    const csv = `﻿${out.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `salidas_horas_extra_${(data?.scope.label ?? 'equipo').replace(/\s+/g, '_')}_${days[0]}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  // ---- Tipo de registro: days and people per type (Home office, Oficina · CryoHoldco, ...).
+  const typeMap = new Map<string, { days: number; emps: Set<string> }>();
+  rows.forEach((r) =>
+    r.cells.forEach((c) => {
+      if (!c.rec) return;
+      const x = typeMap.get(c.rec.tipo) ?? { days: 0, emps: new Set<string>() };
+      x.days += 1;
+      x.emps.add(r.e.id);
+      typeMap.set(c.rec.tipo, x);
+    }),
+  );
+  const typeRows = [...typeMap.entries()].sort((a, b) => b[1].days - a[1].days);
 
   // ---- Totals
   const T = rows.reduce(
@@ -294,13 +364,35 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
           {data && data.managers.length > 0 ? (
             <label className={s.f}>
               {t.teamOf}
-              <select value={managerId ?? ''} onChange={(e) => setManagerId(e.target.value ? Number(e.target.value) : null)}>
+              <select
+                value={managerId ?? ''}
+                onChange={(e) => {
+                  setManagerId(e.target.value ? Number(e.target.value) : null);
+                  setEmpId('');
+                }}
+              >
                 <option value="">{t.wholeCompany}</option>
                 {data.managers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
                   </option>
                 ))}
+              </select>
+            </label>
+          ) : null}
+          {data && data.employees.length > 1 ? (
+            <label className={s.f}>
+              {t.collaborator}
+              <select value={empId} onChange={(e) => setEmpId(e.target.value)}>
+                <option value="">{t.allCollaborators}</option>
+                {data.employees
+                  .map((e, idx) => ({ e, label: anon ? `${t.anonName} ${String(idx + 1).padStart(3, '0')}` : e.name }))
+                  .sort((a, b) => a.label.localeCompare(b.label))
+                  .map(({ e, label }) => (
+                    <option key={e.id} value={e.id}>
+                      {label}
+                    </option>
+                  ))}
               </select>
             </label>
           ) : null}
@@ -382,6 +474,36 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
                       <td className={s.num}>{fmtN(T.lateMin ?? 0)}</td>
                       <td className={s.num} />
                     </tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <section className={s.card}>
+                <h2>{t.byType}</h2>
+                <table className={s.t}>
+                  <thead>
+                    <tr>
+                      <th>{t.type}</th>
+                      <th className={s.num}>{t.days}</th>
+                      <th className={s.num}>{t.employees}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {typeRows.length ? (
+                      typeRows.map(([tipo, x]) => (
+                        <tr key={tipo}>
+                          <td>{tipo}</td>
+                          <td className={s.num}>{fmtN(x.days)}</td>
+                          <td className={s.num}>{fmtN(x.emps.size)}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td className={s.empty} colSpan={3}>
+                          —
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </section>
@@ -613,6 +735,88 @@ export function AsistenciaView({ lang }: { lang: HrLang }) {
                 </table>
               </div>
             </section>
+
+            <section className={`${s.card} ${s.full}`}>
+              <h2>{t.outTitle}</h2>
+              <p className={s.hint} style={{ margin: '0 0 10px' }}>
+                {t.outHint}
+              </p>
+              <div style={{ marginBottom: 10 }}>
+                <button type="button" className={s.btn} onClick={downloadOutCSV} disabled={!outDays.length}>
+                  {t.csvOut}
+                </button>
+              </div>
+              <div className={s.scroll}>
+                {!outDays.length ? (
+                  <p className={s.empty}>{t.noOuts}</p>
+                ) : empId ? (
+                  <table className={s.t}>
+                    <thead>
+                      <tr>
+                        <th>{t.colDate}</th>
+                        <th>{t.colIn}</th>
+                        <th>{t.colOut}</th>
+                        <th>{t.type}</th>
+                        <th className={s.num}>{t.colWorked}</th>
+                        <th className={s.num}>{t.colScheduled}</th>
+                        <th className={s.num}>{t.colExtra}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {outDays.map((o) => (
+                        <tr key={o.c.d}>
+                          <td>
+                            {DAYS[dow(o.c.d)]} {fmtDate(o.c.d, lang)}
+                          </td>
+                          <td>{o.rec.in}</td>
+                          <td>
+                            {o.rec.out}
+                            {o.rec.outNextDay ? <span style={{ color: 'var(--muted)' }}>{t.nextDay}</span> : null}
+                          </td>
+                          <td>{o.rec.tipo}</td>
+                          <td className={s.num}>{hm(o.rec.workedMin)}</td>
+                          <td className={s.num}>{o.sched ? hm(o.sched) : '—'}</td>
+                          <td className={s.num} style={{ color: o.extra ? 'var(--ho)' : 'var(--muted)', fontWeight: o.extra ? 600 : 400 }}>
+                            {o.extra ? hm(o.extra) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <>
+                    <table className={s.t}>
+                      <thead>
+                        <tr>
+                          <th>{t.employee}</th>
+                          <th className={s.num}>{t.daysWithOut}</th>
+                          <th className={s.num}>{t.avgOut}</th>
+                          <th className={s.num}>{t.daysExtra}</th>
+                          <th className={s.num}>{t.colExtra}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {outByEmp.map((x) => (
+                          <tr key={x.r.e.id}>
+                            <td>
+                              {displayName(x.r)}
+                              <div style={{ color: 'var(--muted)', fontSize: 12 }}>{x.r.e.dept}</div>
+                            </td>
+                            <td className={s.num}>{x.n}</td>
+                            <td className={s.num}>{x.avgOut === null ? '—' : clock(x.avgOut)}</td>
+                            <td className={s.num}>{x.daysExtra}</td>
+                            <td className={s.num} style={{ color: x.extra ? 'var(--ho)' : 'var(--muted)', fontWeight: x.extra ? 600 : 400 }}>
+                              {x.extra ? hm(x.extra) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className={s.hint}>{t.outPickOne}</p>
+                  </>
+                )}
+              </div>
+            </section>
           </>
         ) : null}
 
@@ -696,6 +900,7 @@ function Detail({ row, cell: c, tol, name, t, lang, why }: { row: Row; cell: Cel
               </>,
             )}
             {line(t.dMode, c.ho ? <span style={{ color: 'var(--ho)' }}>{t.homeOffice}</span> : t.onSite)}
+            {line(t.dType, r.tipo)}
             {line(t.dDevice, r.origin ?? '—')}
             {c.leaveType ? line(t.dLeave, `${c.leaveType} (PeopleForce)`) : null}
             {why ? line(t.dNote, why) : null}

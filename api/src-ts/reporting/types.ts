@@ -73,6 +73,8 @@ export type PermissionKey =
   | 'administracion'
   /** Médicos Argentina - doctors' monthly fees with their bank data (see medicosArgentinaController.ts). */
   | 'medicos_argentina'
+  /** Comisiones por área (Post Venta, Call Center...): people, indicadores, budget and $ ganado (see areaCommissionsController.ts). */
+  | 'comisiones_areas'
   | 'asistencia'
   /** CRM (Callcenter): see every lead and the Callcenter queue, assign / reassign / withdraw leads - without a gerente's metas / approval powers (see commercialScope.ts). */
   | 'crm_all';

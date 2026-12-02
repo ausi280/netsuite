@@ -41,7 +41,9 @@ export function DashboardPage() {
           canAccessCobranzaCommissions={canAccessCobranzaCommissions}
           canAccessAdministracion={data?.canAccessAdministracion}
           canAccessMedicosArgentina={data?.canAccessMedicosArgentina}
+          canAccessAreaCommissions={data?.canAccessAreaCommissions}
           canAccessAsistencia={data?.canAccessAsistencia}
+          canAccessDomiciliacion={data?.canAccessDomiciliacion}
         />
       ) : null}
     </AppShell>

@@ -429,6 +429,28 @@ export async function resolveSelfCobradorDuenoSubsidiarias(db: Knex, employeeId:
   return new Set(rows.map((r) => r.subsidiaria_id).filter((id): id is string => id !== null));
 }
 
+/**
+ * Subsidiarias whose contracts a self cobrador/dueño may see in Contratos (resolveCobranzaContractsAccess
+ * in controller.ts): resolveSelfCobradorDuenoSubsidiarias, plus the subsidiaria of every contract
+ * behind an invoice where they're cobrador/dueño, plus every contract where they're dueño - an
+ * employee with invoices but no linked partidas yet still gets their real subsidiaria(s). Empty means
+ * none found, and Contratos then shows nothing (unlike the cobranza report, it does NOT fall back to
+ * unrestricted: that would open every contract of every country to one cobrador).
+ */
+export async function resolveCobranzaContractSubsidiarias(db: Knex, employeeId: string): Promise<Set<string>> {
+  const [fromPartidas, fromInvoices, fromContracts] = await Promise.all([
+    resolveSelfCobradorDuenoSubsidiarias(db, employeeId),
+    db('netsuite_invoices as I')
+      .innerJoin('netsuite_contracts as C', 'C.netsuite_id', 'I.custbody_cryo_numcontrato')
+      .where((b) => b.where('I.custbody_cryo_cobrador', employeeId).orWhere('I.custbody_cryo_duenio', employeeId))
+      .distinct('C.custrecord_cryo_subsidiariacontrato as s') as Promise<Array<{ s: string | null }>>,
+    db('netsuite_contracts').where('custrecord_cryo_duenio', employeeId).distinct('custrecord_cryo_subsidiariacontrato as s') as Promise<Array<{ s: string | null }>>,
+  ]);
+  const out = new Set(fromPartidas);
+  [...fromInvoices, ...fromContracts].forEach((r) => r.s && out.add(String(r.s)));
+  return out;
+}
+
 /** Contract ids with at least one OTHER still-unpaid partida (custrecord_cryo_estatuspartida not
  * '1'/Pagado - a partida this report's own payment just settled is already back to Pagado by now,
  * so it never counts here) whose due date is strictly before the selected period - i.e. real,

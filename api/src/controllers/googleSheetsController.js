@@ -130,6 +130,28 @@ const getContratoStatus = async (phoneNumber) => {
     }
 };
 
+// Helper function to fetch the prospecto's "Canal" (Cryo.dbo.Canal.Nombre) from the database
+const getCanal = async (phoneNumber) => {
+    if (!phoneNumber) {
+        return null;
+    }
+    try {
+        const res = await db.raw(
+            `SELECT TOP 1 C.Nombre
+             FROM ProspectoTelefono PT
+             JOIN Prospecto P ON P.Id_Prospecto = PT.Id_Prospecto
+             JOIN Canal C ON C.ID_Canal = P.ID_Canal
+             WHERE PT.Telefono = ?
+             ORDER BY P.Id_Prospecto DESC`,
+            [phoneNumber]
+        );
+        return res && res.length > 0 ? res[0].Nombre : null;
+    } catch (error) {
+        console.error(`[DB Lookup] Error fetching Canal for phone ${phoneNumber}:`, error);
+        return null;
+    }
+};
+
 /**
  * Core logic to synchronize leads from Google Sheets to the Database
  */
@@ -167,6 +189,7 @@ const syncGoogleLeads = async () => {
             let statusIdx = headers.indexOf('Sync Status');
             let motivoNoVentaIdx = headers.indexOf('Motivo No Venta'); // New column index
             let contratoIdx = headers.indexOf('Contrato'); // New column index
+            let canalIdx = headers.indexOf('Canal');
 
             /*if (emailIdx === -1) {
                 console.warn(`[SHEET SYNC] Skipping sheet "${sheetName}": Missing "Email" column.`);
@@ -184,6 +207,7 @@ const syncGoogleLeads = async () => {
                     resource: { values: [['Sync Status']] },
                 });
                 console.log(`[SHEET SYNC] Created "Sync Status" column in sheet: ${sheetName}`);
+                headers.push('Sync Status');
             }
 
             // If "Motivo No Venta" column doesn't exist, create it
@@ -214,6 +238,20 @@ const syncGoogleLeads = async () => {
                 console.log(`[SHEET SYNC] Created "Contrato" column in sheet: ${sheetName}`);
                 // Update headers array to reflect new column
                 headers.push('Contrato');
+            }
+
+            // If "Canal" column doesn't exist, create it
+            if (canalIdx === -1) {
+                canalIdx = headers.length;
+                const colLetter = getColumnLetter(canalIdx);
+                await sheets.spreadsheets.values.update({
+                    spreadsheetId: SPREADSHEET_ID,
+                    range: `${sheetName}!${colLetter}1`,
+                    valueInputOption: 'USER_ENTERED',
+                    resource: { values: [['Canal']] },
+                });
+                console.log(`[SHEET SYNC] Created "Canal" column in sheet: ${sheetName}`);
+                headers.push('Canal');
             }
 
             let sheetProcessedCount = 0;
@@ -315,6 +353,20 @@ const syncGoogleLeads = async () => {
                         console.log(`[SHEET SYNC] Updated "Contrato" for row ${i + 1} in ${sheetName}: ${contratoStatus}`);
                     }
                 }
+
+                // Populate "Canal" if empty
+                if (!row[canalIdx]) {
+                    const canal = await getCanal(telefono);
+                    if (canal) {
+                        await sheets.spreadsheets.values.update({
+                            spreadsheetId: SPREADSHEET_ID,
+                            range: `${sheetName}!${getColumnLetter(canalIdx)}${i + 1}`,
+                            valueInputOption: 'USER_ENTERED',
+                            resource: { values: [[canal]] },
+                        });
+                        console.log(`[SHEET SYNC] Updated "Canal" for row ${i + 1} in ${sheetName}: ${canal}`);
+                    }
+                }
             }
             results.push({ sheet: sheetName, processed: sheetProcessedCount });
         }
@@ -343,6 +395,24 @@ const META_LEAD_SHEETS = {
 };
 const META_STATUS_HEADER = 'Sync Status';
 const META_NETSUITE_ID_HEADER = 'NetSuite ID';
+
+/**
+ * "Failed to create customer in NetSuite: {"type":...,"o:errorDetails":[{"detail":"..."}]}" ->
+ * "Failed to create customer in NetSuite: <detail>" - the sheet's status cell is short, and the JSON
+ * envelope alone used to fill it before NetSuite's actual reason.
+ */
+const readableNetsuiteError = (message) => {
+    const text = String(message || '');
+    const start = text.indexOf('{');
+    if (start === -1) return text;
+    try {
+        const body = JSON.parse(text.slice(start));
+        const detail = body?.['o:errorDetails']?.map((d) => d.detail).filter(Boolean).join(' | ');
+        return detail ? `${text.slice(0, start).trim()} ${detail}` : text;
+    } catch {
+        return text;
+    }
+};
 
 /** First matching header - Meta exports have used both the Spanish and English column names. */
 const findHeader = (headers, ...names) => {
@@ -404,7 +474,14 @@ const syncMetaLeadSheet = async (sheetConfig, { limit = Infinity, since = null, 
             createdTime: findHeader(headers, 'created_time'),
             campaignName: findHeader(headers, 'campaign_name'),
             platform: findHeader(headers, 'platform'),
-            fullName: findHeader(headers, 'nombre_completo', 'full_name'),
+            // Meta renames this question per form version ("nombre_completo", then "¿cuál_es_tu_nombre?"
+            // on FCELLS' 2026-11-24 form) - a lead sent without a name is rejected by NetSuite, so any
+            // other header mentioning "nombre" (but not apellido) is the fallback.
+            fullName: (() => {
+                const exact = findHeader(headers, 'nombre_completo', 'full_name', '¿cuál_es_tu_nombre?');
+                if (exact !== -1) return exact;
+                return headers.findIndex((h) => /nombre/i.test(String(h)) && !/apellido/i.test(String(h)));
+            })(),
             firstName: findHeader(headers, 'first_name'),
             lastName: findHeader(headers, 'last_name'),
             email: findHeader(headers, 'correo_electrónico', 'email'),
@@ -450,7 +527,7 @@ const syncMetaLeadSheet = async (sheetConfig, { limit = Infinity, since = null, 
                 netsuiteId = result.id || '';
                 console.log(`[${label} SYNC] NetSuite lead ${result.created ? 'created' : 'updated'} (id ${result.id}) for row ${i + 1} in ${sheetName}`);
             } catch (error) {
-                status = `ERROR: ${String(error.message).slice(0, 200)}`;
+                status = `ERROR: ${readableNetsuiteError(error.message).slice(0, 300)}`;
                 console.error(`[${label} SYNC] Row ${i + 1} in ${sheetName} failed:`, error.message);
             }
 

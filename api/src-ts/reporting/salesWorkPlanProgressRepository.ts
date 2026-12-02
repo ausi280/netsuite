@@ -3,7 +3,7 @@ import { mexicoToday } from './asistenciaRepository';
 import { getVentas, nameKey, resolveToNetSuiteName } from './comercialVentasRepository';
 import { countVisitsByVendedor } from './salesVisitsRepository';
 import { countLeadsByOwner } from './crmLeadsRepository';
-import { VISIT_TYPE, getVentaObjetivos, type VentaObjetivos } from './salesWorkPlanRepository';
+import { IVA_RATE, VISIT_TYPE, getVentaObjetivos, type VentaObjetivos } from './salesWorkPlanRepository';
 
 /**
  * Metas and cumplimiento for the Plan de trabajo.
@@ -11,7 +11,7 @@ import { VISIT_TYPE, getVentaObjetivos, type VentaObjetivos } from './salesWorkP
  * Metas: visitas médicas and prospectos per month are numbers the gerencia sets in sales_goals - a
  * row applies from its month on until a later one replaces it, so it stays fixed month after month
  * and past months keep the meta they had. The venta meta is not captured: it's the vendedor's
- * niveles (first tier with IVA, see getVentaObjetivos).
+ * niveles (the tier marked as meta in Niveles de comisión, without IVA - see getVentaObjetivos).
  *
  * Real:
  *  - Visitas = visits registered in the month (sales_visits - signature + location).
@@ -19,7 +19,10 @@ import { VISIT_TYPE, getVentaObjetivos, type VentaObjetivos } from './salesWorkP
  *    owning vendedor) plus the leads captured in the new CRM (crm_leads, by owner) - both run side
  *    by side during the transition.
  *  - Venta = the Reporte Comercial's sales for the month (getVentas: CryoWeb core contracts +
- *    NetSuite genética), matched to the vendedor by name the same way that report does.
+ *    NetSuite genética), matched to the vendedor by name the same way that report does - that
+ *    report is with IVA, so it's divided by IVA_RATE here to compare with the meta sin IVA. CORE
+ *    counts only the processing part of each sale (core_procesamiento_monto - prepaid annuities of a
+ *    multi-year package don't count toward the meta).
  * Prospectos and venta come from the legacy database; if it can't be reached they come back null
  * (shown as "sin dato") instead of failing the whole plan.
  */
@@ -27,6 +30,8 @@ import { VISIT_TYPE, getVentaObjetivos, type VentaObjetivos } from './salesWorkP
 export interface SalesGoal {
   visitas: number;
   prospectos: number;
+  /** Venta en unidades (CORE contracts) - null = not assigned. */
+  unidades: number | null;
   /** Month this meta applies from. */
   desde_year: number;
   desde_month: number;
@@ -44,6 +49,10 @@ export interface PlanProgress {
   prospectos: MetaProgress;
   venta_core: MetaProgress;
   venta_genetica: MetaProgress;
+  /** CORE "facturado general": every CORE sale in full (multi-year packages included), sin IVA. No meta. */
+  venta_core_facturado: MetaProgress;
+  /** CORE contracts sold in the month vs the unidades meta. */
+  venta_unidades: MetaProgress;
 }
 
 interface GoalRow {
@@ -52,6 +61,7 @@ interface GoalRow {
   month: number;
   visitas: number;
   prospectos: number;
+  unidades: number | null;
   set_by: string | null;
   updated_at: Date | string;
 }
@@ -67,6 +77,7 @@ function toGoal(r: GoalRow): SalesGoal {
   return {
     visitas: Number(r.visitas),
     prospectos: Number(r.prospectos),
+    unidades: r.unidades === null || r.unidades === undefined ? null : Number(r.unidades),
     desde_year: r.year,
     desde_month: r.month,
     set_by: r.set_by,
@@ -83,7 +94,7 @@ export async function getGoalsFor(db: Knex, vendedorIds: string[], year: number,
       .andWhereRaw('year * 100 + month <= ?', [ym(year, month)])
       .orderBy('vendedor_id')
       .orderByRaw('year * 100 + month DESC')
-      .select('vendedor_id', 'year', 'month', 'visitas', 'prospectos', 'set_by', 'updated_at')) as GoalRow[];
+      .select('vendedor_id', 'year', 'month', 'visitas', 'prospectos', 'unidades', 'set_by', 'updated_at')) as GoalRow[];
     for (const r of rows) if (!out.has(r.vendedor_id)) out.set(r.vendedor_id, toGoal(r));
   }
   return out;
@@ -95,12 +106,12 @@ export async function getGoalHistory(db: Knex, vendedorId: string, limit = 6): P
     .where('vendedor_id', vendedorId)
     .orderByRaw('year * 100 + month DESC')
     .limit(limit)
-    .select('vendedor_id', 'year', 'month', 'visitas', 'prospectos', 'set_by', 'updated_at')) as GoalRow[];
+    .select('vendedor_id', 'year', 'month', 'visitas', 'prospectos', 'unidades', 'set_by', 'updated_at')) as GoalRow[];
   return rows.map(toGoal);
 }
 
 /** Sets the meta from that month on (replacing one already set for that same month). */
-export async function saveGoal(db: Knex, vendedorId: string, year: number, month: number, goal: { visitas: number; prospectos: number }, by: string | null): Promise<void> {
+export async function saveGoal(db: Knex, vendedorId: string, year: number, month: number, goal: { visitas: number; prospectos: number; unidades: number | null }, by: string | null): Promise<void> {
   const existing = await db('sales_goals').where({ vendedor_id: vendedorId, year, month }).first('id');
   if (existing) {
     await db('sales_goals').where('id', existing.id).update({ ...goal, set_by: by, updated_at: new Date() });
@@ -138,13 +149,95 @@ function matchByName(entityids: Map<string, string>, items: Array<{ name: string
   return out;
 }
 
-async function ventasByVendedor(db: Knex, legacyDb: Knex, entityids: Map<string, string>, year: number, month: number): Promise<{ core: Map<string, number>; genetica: Map<string, number> }> {
+async function ventasByVendedor(db: Knex, legacyDb: Knex, entityids: Map<string, string>, year: number, month: number): Promise<VentasPorVendedor> {
   const { from, to } = monthRange(year, month);
   const { rows } = await getVentas(db, legacyDb, from, to, null);
+  // getVentas is MXN with IVA; metas are sin IVA.
+  const sinIva = (x: number) => Math.round((x / IVA_RATE) * 100) / 100;
   return {
-    core: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: r.core_monto }))),
-    genetica: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: r.genetica_monto }))),
+    core: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: sinIva(r.core_procesamiento_monto) }))),
+    genetica: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: sinIva(r.genetica_monto) }))),
+    // Facturado general: the whole CORE sale, prepaid annuities included.
+    coreFacturado: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: sinIva(r.core_monto) }))),
+    coreUnidades: matchByName(entityids, rows.map((r) => ({ name: r.ejecutivo, value: r.core_unidades }))),
   };
+}
+
+export interface VentaSinMeta {
+  ejecutivo: string;
+  /** 'comisionista' = their sales are "POR DEFINIR" in NetSuite (no user there); otherwise 'franquicia'. */
+  tipo: 'comisionista' | 'franquicia';
+  zonas: string[];
+  unidades: number;
+  /** CORE facturado general (multi-year included), sin IVA. */
+  monto: number;
+}
+
+/**
+ * CORE sales of the month (Reporte Comercial) by sellers who are NOT among `vendedorIds` - franquicias,
+ * comisionistas ("POR DEFINIR" / no ejecutivo) and anyone else without a meta. They count toward the
+ * company's "facturado general" but have no card in Metas. A sale belongs to a vendedor by the same
+ * name matching ventasByVendedor uses, so equipo + sin meta = the Reporte Comercial's CORE total.
+ */
+export async function getVentasSinMeta(db: Knex, legacyDb: Knex, vendedorIds: string[], year: number, month: number): Promise<VentaSinMeta[]> {
+  const { from, to } = monthRange(year, month);
+  const [{ rows }, entityids, comisionistas] = await Promise.all([getVentas(db, legacyDb, from, to, null), entityidsOf(db, vendedorIds), comisionistaKeys(db, legacyDb, from, to)]);
+  const teamKeys = new Set([...entityids.values()].map(nameKey));
+  const names = [...entityids.values()];
+  const out = new Map<string, VentaSinMeta>();
+  for (const r of rows) {
+    if (r.core_monto <= 0) continue;
+    if (teamKeys.has(nameKey(resolveToNetSuiteName(r.ejecutivo, names)))) continue;
+    const key = nameKey(r.ejecutivo) || r.ejecutivo;
+    const tipo = comisionistas.has(nameKey(r.ejecutivo)) || r.ejecutivo === 'Sin ejecutivo' ? 'comisionista' : 'franquicia';
+    const item = out.get(key) ?? { ejecutivo: r.ejecutivo, tipo, zonas: [], unidades: 0, monto: 0 };
+    if (!item.zonas.includes(r.zona)) item.zonas.push(r.zona);
+    item.unidades += r.core_unidades;
+    item.monto = Math.round((item.monto + r.core_monto / IVA_RATE) * 100) / 100;
+    out.set(key, item);
+  }
+  return [...out.values()].sort((a, b) => b.monto - a.monto);
+}
+
+/**
+ * CryoWeb vendedor names (nameKey) who are comisionistas: at least one of their CORE sales in the
+ * 12 months up to the period's end is a NetSuite contract whose vendedor is "POR DEFINIR"
+ * (comisionistas have no NetSuite user). Looking back a year keeps the label stable when a single
+ * month's sale isn't in NetSuite (or not yet "POR DEFINIR"). CryoWeb's Contrato.NetSuite holds the
+ * NetSuite contract name.
+ */
+async function comisionistaKeys(db: Knex, legacyDb: Knex, periodFrom: string, to: string): Promise<Set<string>> {
+  const next = new Date(`${to}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const start = new Date(`${periodFrom}T00:00:00Z`);
+  start.setUTCFullYear(start.getUTCFullYear() - 1);
+  const from = start.toISOString().slice(0, 10);
+  const sales = (await legacyDb('Cryo.dbo.Contrato as c')
+    .innerJoin('Cryo.dbo.Vendedor as v', 'v.ID_Vendedor', 'c.ID_Vendedor')
+    .whereIn('c.ID_Empresa', [1, 2, 3])
+    .where('c.Activo', 1)
+    .where('c.FechaVenta', '>=', from)
+    .andWhere('c.FechaVenta', '<', next.toISOString().slice(0, 10))
+    .whereNotNull('c.NetSuite')
+    .select('v.Nombre as vendedor', 'c.NetSuite as ns')) as Array<{ vendedor: string | null; ns: string }>;
+  const names = [...new Set(sales.map((s) => s.ns.trim()).filter(Boolean))];
+  const porDefinir = new Set<string>();
+  for (let i = 0; i < names.length; i += 1000) {
+    const rows = (await db('netsuite_contracts as C')
+      .innerJoin('netsuite_employees as E', 'E.netsuite_id', 'C.custrecord_cryo_vendedor')
+      .whereIn('C.name', names.slice(i, i + 1000))
+      .whereRaw("UPPER(LTRIM(RTRIM(E.entityid))) = 'POR DEFINIR'")
+      .pluck('C.name')) as string[];
+    rows.forEach((n) => porDefinir.add(n));
+  }
+  return new Set(sales.filter((s) => s.vendedor && porDefinir.has(s.ns.trim())).map((s) => nameKey(s.vendedor as string)));
+}
+
+interface VentasPorVendedor {
+  core: Map<string, number>;
+  genetica: Map<string, number>;
+  coreFacturado: Map<string, number>;
+  coreUnidades: Map<string, number>;
 }
 
 async function entityidsOf(db: Knex, vendedorIds: string[]): Promise<Map<string, string>> {
@@ -193,7 +286,7 @@ export async function getProgress(db: Knex, legacyDb: Knex, vendedorIds: string[
   const started = `${year}-${String(month).padStart(2, '0')}-01` <= mexicoToday();
   let legacyOk = true;
   let prospectos = new Map<string, number>();
-  let venta: { core: Map<string, number>; genetica: Map<string, number> } = { core: new Map(), genetica: new Map() };
+  let venta: VentasPorVendedor = { core: new Map(), genetica: new Map(), coreFacturado: new Map(), coreUnidades: new Map() };
   if (started && entityids.size > 0) {
     try {
       [prospectos, venta] = await Promise.all([prospectosByVendedor(legacyDb, entityids, year, month), ventasByVendedor(db, legacyDb, entityids, year, month)]);
@@ -214,6 +307,8 @@ export async function getProgress(db: Knex, legacyDb: Knex, vendedorIds: string[
       prospectos: { meta: goal ? goal.prospectos : null, real: legacyOk ? (started ? (prospectos.get(id) ?? 0) + (crmLeads.get(id) ?? 0) : 0) : null },
       venta_core: { meta: objetivos?.core ?? null, real: real(venta.core) },
       venta_genetica: { meta: objetivos?.genetica ?? null, real: real(venta.genetica) },
+      venta_core_facturado: { meta: null, real: real(venta.coreFacturado) },
+      venta_unidades: { meta: goal?.unidades ?? null, real: real(venta.coreUnidades) },
     });
   }
   return { progress, goals, legacyOk };

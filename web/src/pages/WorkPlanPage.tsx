@@ -400,7 +400,7 @@ export function WorkPlanPage() {
     const REAPPROVAL = needsReapprovalWarning ? ' El plan ya está aprobado: al copiar, tu gerente tendrá que aprobar los cambios de nuevo.' : '';
     const fromLabel = `${MONTH_NAMES[cloneFrom.month - 1]} ${cloneFrom.year}`;
     const warning = activities.length > 0 ? ` Se agregarán a las ${activities.length} actividades que ya tienes.` : '';
-    if (!window.confirm(`¿Copiar las actividades de ${fromLabel} a ${MONTH_NAMES[month - 1]} ${year}? Cada una cae en el mismo día de la semana (ej. 2º martes → 2º martes).${warning}${REAPPROVAL}`)) return;
+    if (!window.confirm(`¿Copiar las actividades de ${fromLabel} a ${MONTH_NAMES[month - 1]} ${year}? Cada una cae en el mismo día de la semana (ej. 2martes → 2martes).${warning}${REAPPROVAL}`)) return;
     clone.mutate(
       { target, from: cloneFrom },
       {
@@ -498,14 +498,14 @@ export function WorkPlanPage() {
           <div className={pageStyles.actions}>
             {canRegisterVisits ? (
               <button type="button" className={`${pageStyles.actionButton} ${styles.visitButton}`} onClick={() => openVisit(null)}>
-                🩺 Registrar visita
+                Registrar visita
               </button>
             ) : null}
             <button type="button" className={pageStyles.actionButton} onClick={() => setCloneOpen((o) => !o)}>
               Copiar de otro mes
             </button>
             <button type="button" className={pageStyles.actionButton} onClick={handleExcel} disabled={excelBusy}>
-              {excelBusy ? 'Generando...' : '⬇ Excel'}
+              {excelBusy ? 'Generando...' : 'Excel'}
             </button>
             <button type="button" className={pageStyles.actionButton} onClick={handlePdf} disabled={pdfState.busy}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -610,7 +610,7 @@ export function WorkPlanPage() {
                   </div>
                 ))}
                 {ventaObjetivo ? (
-                  <div className={`${styles.objetivo} ${styles.objetivoVenta}`} title="Según los niveles del vendedor (primer escalón, con IVA)">
+                  <div className={`${styles.objetivo} ${styles.objetivoVenta}`} title="Según los niveles del vendedor (escalón marcado como meta, sin IVA)">
                     <span className={styles.objetivoNum}>{plan.objetivos.length + 1}</span>
                     <span>{ventaObjetivo}</span>
                   </div>
@@ -946,7 +946,7 @@ export function WorkPlanPage() {
                     {detailActivity.tipo === WORK_PLAN_VISIT_TYPE ? (
                       canRegisterVisits ? (
                         <button type="button" className={`${styles.primaryButton} ${styles.visitButton}`} onClick={() => openVisit(detailActivity)}>
-                          🩺 Registrar visita
+                          Registrar visita
                         </button>
                       ) : (
                         <span className={styles.hint}>La visita se marca realizada cuando el vendedor la registra (firma y ubicación).</span>

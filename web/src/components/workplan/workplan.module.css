@@ -38,13 +38,13 @@
 }
 
 .good {
-  color: var(--status-good);
-  stroke: var(--status-good);
+  color: #3f8cff;
+  stroke: #3f8cff;
 }
 
 .warn {
-  color: #b07a00;
-  stroke: var(--status-warning);
+  color: #6d7387;
+  stroke: #8fb9ff;
 }
 
 .bad {
@@ -63,6 +63,33 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.monthGoal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--color-neutral-100);
+}
+
+.monthGoalText {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-family: var(--font-display);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.monthGoalForm {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 1 320px;
 }
 
 .big {
@@ -190,8 +217,8 @@
   margin-top: 10px;
   padding: 9px 12px;
   border-radius: var(--radius-md);
-  background: var(--color-primary-10);
-  border: 1px solid var(--color-primary-tint3);
+  background: #f7f8fa;
+  border: 1px solid #e5e5e6;
   font-size: 13px;
   color: var(--color-neutral-900);
 }
@@ -207,7 +234,15 @@
 }
 
 .doneIcon {
-  font-size: 38px;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 6px;
+  border-radius: 50%;
+  background: #e8f1ff;
+  color: #3f8cff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 48px;
 }
 
 .teamTable td,

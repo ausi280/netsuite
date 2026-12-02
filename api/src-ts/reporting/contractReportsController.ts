@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import knex from '../db/connection';
 import { getLegacyDb } from '../db/legacyDbConnection';
 import { bootstrap } from '../bootstrap';
-import { paramString } from './controller';
+import { paramString, resolveCobranzaContractsAccess } from './controller';
 import { getEntityConfig } from './entityRegistry';
 import { getContractDossier } from './contractDossierRepository';
 import { getEstadoCuenta } from './estadoCuentaRepository';
@@ -55,15 +55,23 @@ function isCommissionsAmountsAllowed(permissions?: UserPermissions): boolean {
 }
 
 /** GET /api/reports/contracts/:id/dossier — rich single-contract view (resolved names, services, annuities). */
+/** The subsidiary restriction for viewing one contract (dossier / estado de cuenta): the 'contracts'
+ * grant as usual, or cobranza access (resolveCobranzaContractsAccess). undefined = not allowed. */
+async function contractViewRestriction(req: Request): Promise<Set<string> | null | undefined> {
+  if (isContractsAllowed(req.permissions)) return subsidiaryRestrictionFor(req.permissions!);
+  const cobranza = await resolveCobranzaContractsAccess(req.permissions, req.auditUser?.username ?? null);
+  return cobranza.allowed ? cobranza.subsidiarias : undefined;
+}
+
 export async function getContractDossierRoute(req: Request, res: Response): Promise<void> {
-  const permissions = req.permissions;
-  if (!isContractsAllowed(permissions)) {
+  const restriction = await contractViewRestriction(req);
+  if (restriction === undefined) {
     res.status(403).json({ success: false, message: 'No tienes permiso para ver este reporte.' });
     return;
   }
 
   const id = paramString(req.params.id);
-  const dossier = await getContractDossier(knex, id, subsidiaryRestrictionFor(permissions!));
+  const dossier = await getContractDossier(knex, id, restriction);
   if (!dossier) {
     res.status(404).json({ success: false, message: `Contract record not found for id ${id}` });
     return;
@@ -75,14 +83,14 @@ export async function getContractDossierRoute(req: Request, res: Response): Prom
 /** GET /api/reports/contracts/:id/estado-cuenta — customer-facing account statement PDF for one
  * contract (client/espécimen info + charges history), gated the same as the dossier. */
 export async function getEstadoCuentaPdfRoute(req: Request, res: Response): Promise<void> {
-  const permissions = req.permissions;
-  if (!isContractsAllowed(permissions)) {
+  const restriction = await contractViewRestriction(req);
+  if (restriction === undefined) {
     res.status(403).json({ success: false, message: 'No tienes permiso para ver este reporte.' });
     return;
   }
 
   const id = paramString(req.params.id);
-  const estadoCuenta = await getEstadoCuenta(knex, getLegacyDb(), id, subsidiaryRestrictionFor(permissions!));
+  const estadoCuenta = await getEstadoCuenta(knex, getLegacyDb(), id, restriction);
   if (!estadoCuenta) {
     res.status(404).json({ success: false, message: `Contract record not found for id ${id}` });
     return;
@@ -229,7 +237,7 @@ export async function getCommissionsPdfRoute(req: Request, res: Response): Promi
   const allTiers = await getAllLevelTiers(knex);
   const tiersForAnexo = result.isSelfVendedor
     ? (() => {
-        const ownNiveles = new Set([result.data[0].nivel_contratos, result.data[0].nivel_otros_contratos].filter((n): n is string => n !== null));
+        const ownNiveles = new Set([result.data[0].nivel_contratos, result.data[0].nivel_otros_contratos, result.data[0].nivel_fcells].filter((n): n is string => n !== null));
         return allTiers.filter((tier) => ownNiveles.has(tier.nivel));
       })()
     : allTiers;

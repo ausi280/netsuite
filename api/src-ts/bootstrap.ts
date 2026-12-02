@@ -13,6 +13,7 @@ import { ServiceRepository } from './repositories/serviceRepository';
 import { InvoiceRepository } from './repositories/invoiceRepository';
 import { PaymentRepository } from './repositories/paymentRepository';
 import { PaymentInvoiceLinkRepository } from './repositories/paymentInvoiceLinkRepository';
+import { FcellsInvoiceLineRepository } from './repositories/fcellsInvoiceLineRepository';
 import { EmployeeRepository } from './repositories/employeeRepository';
 import { ReceivableRepository } from './repositories/receivableRepository';
 import { HospitalRepository } from './repositories/hospitalRepository';
@@ -41,6 +42,7 @@ import { ServiceSyncService } from './services/serviceSyncService';
 import { InvoiceSyncService } from './services/invoiceSyncService';
 import { PaymentSyncService } from './services/paymentSyncService';
 import { PaymentInvoiceLinkSyncService } from './services/paymentInvoiceLinkSyncService';
+import { FcellsInvoiceLineSyncService } from './services/fcellsInvoiceLineSyncService';
 import { EmployeeSyncService } from './services/employeeSyncService';
 import { ReceivableSyncService } from './services/receivableSyncService';
 import { HospitalSyncService } from './services/hospitalSyncService';
@@ -118,6 +120,7 @@ export function bootstrap(): Bootstrapped {
     new ColombiaContractServiceSyncService(db, http, syncState, rawStore, new ColombiaContractServiceRepository(db), overlapMinutes),
     new CustomerAddressSyncService(db, http, syncState, rawStore, new CustomerAddressRepository(db), overlapMinutes),
     new PaymentInvoiceLinkSyncService(db, http, syncState, rawStore, new PaymentInvoiceLinkRepository(db), overlapMinutes),
+    new FcellsInvoiceLineSyncService(db, http, syncState, rawStore, new FcellsInvoiceLineRepository(db), overlapMinutes),
     new LeadSyncService(db, http, syncState, rawStore, new LeadRepository(db), overlapMinutes),
     new CurrencySyncService(db, http, syncState, rawStore, new CurrencyRepository(db), overlapMinutes),
     new DomiciliacionPushService(db, http, syncState, config.erp.PAGO_AUTOMATICO_RESTLET),

@@ -270,7 +270,7 @@ export const entityColumns: Record<ReportEntityKey, EntityColumnConfig> = {
       { key: 'name', header: 'Nombre' },
       { key: 'custrecord_cryo_estatusfcells', header: 'Estado' },
       { key: 'custrecord_cryo_productofcells', header: 'Producto' },
-      { key: 'custrecord_cryo_fechaalta', header: 'Fecha de Alta', format: 'date' },
+      { key: 'custrecord_cryo_fechaalta', header: 'Fecha de Alta', format: 'date', sortable: true },
       { key: 'custrecord_cryo_pacientefcells', header: 'Paciente' },
       { key: 'vendedor_nombre', header: 'Vendedor' },
       { key: 'custrecord_cryo_subsidiariafcells', header: 'Subsidiaria', format: 'subsidiary' },

@@ -61,6 +61,16 @@ try {
   console.error('[Reporting API] failed to load, skipping:', error.message);
 }
 
+// Public, no sign-in: only the CRM's one-time historia clínica links for clients (hashed,
+// expiring, single-use tokens, rate limited) - see crmClinicalHistoryController.ts.
+try {
+  const { buildPublicRouter } = require('./dist-ts/reporting/crmClinicalHistoryController');
+  app.use('/api/public', buildPublicRouter());
+  console.log('Public API mounted at /api/public');
+} catch (error) {
+  console.error('[Public API] failed to load, skipping:', error.message);
+}
+
 // Names only - env.SERVICES holds credentials (NetSuite consumer/token secrets, etc.) that must
 // never reach the log stream.
 console.log('Loaded services:', env.SERVICES ? Object.keys(env.SERVICES).join(', ') : 'None');

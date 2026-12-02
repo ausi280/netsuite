@@ -61,17 +61,43 @@
 
 .tierTable th:nth-child(1),
 .tierTable td:nth-child(1) {
-  width: 36%;
+  width: 32%;
 }
 
 .tierTable th:nth-child(2),
 .tierTable td:nth-child(2) {
-  width: 24%;
+  width: 20%;
 }
 
 .tierTable th:nth-child(3),
 .tierTable td:nth-child(3) {
-  width: 40%;
+  width: 14%;
+  text-align: center;
+}
+
+.tierTable th:nth-child(4),
+.tierTable td:nth-child(4) {
+  width: 34%;
+}
+
+.metaRow td {
+  background: #e8f1ff;
+}
+
+.metaRow td:first-child {
+  box-shadow: inset 3px 0 0 #3f8cff;
+  font-weight: 600;
+}
+
+.metaRadio {
+  accent-color: #3f8cff;
+  cursor: pointer;
+}
+
+.metaHint {
+  font-size: 12px;
+  color: var(--color-secondary);
+  margin: 6px 0 0;
 }
 
 .tierTable th,

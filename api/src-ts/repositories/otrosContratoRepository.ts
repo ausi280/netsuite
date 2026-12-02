@@ -45,5 +45,4 @@ export class OtrosContratoRepository {
 
   async upsertMany(trx: Knex.Transaction, rows: OtrosContratoRow[]): Promise<number> {
     return upsertRows(this.db, trx, this.table, rows, 'netsuite_id');
-  }
-}
+  }}

@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import knex from '../db/connection';
 import {
   ESTADO_RESUMEN_LABELS,
+  estadoResumen,
   getPostventaByAsunto,
   getPostventaByMonth,
   getPostventaByOwner,
@@ -89,7 +90,72 @@ export async function listLogisticaTicketsRoute(req: Request, res: Response): Pr
   res.status(200).json({ success: true, ...result });
 }
 
-const EXPORT_COLUMNS: Array<{ key: keyof PostventaTicketRow | 'marca' | 'tipo'; header: string }> = [
+function rawText(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text && text !== '-' ? text : null;
+}
+
+/**
+ * GET /api/reports/logistica/mis-tickets - the Logística tickets the signed-in user filed (Zammad
+ * customer = their Entra email, which createLogisticaTicketRoute sets), newest first, with the
+ * fields Logística fills in on the ticket (guía, paquetería, costo de guía...) read from raw_data.
+ * Open to every signed-in user, like the form - each one only ever sees their own tickets. Data is
+ * the zammad_tickets sync (every 15 min), so a just-filed ticket shows up on the next sync.
+ */
+export async function listMyLogisticaTicketsRoute(req: Request, res: Response): Promise<void> {
+  const email = (req.auditUser?.username ?? '').trim().toLowerCase();
+  if (!email) {
+    res.status(200).json({ success: true, tickets: [], syncedAt: null });
+    return;
+  }
+
+  const [rows, sync] = await Promise.all([
+    knex('zammad_tickets')
+      .where('group_name', LOGISTICA_GROUP)
+      .whereRaw('LOWER(customer_email) = ?', [email])
+      .orderBy('created_at_zammad', 'desc')
+      .limit(300)
+      .select('zammad_id', 'number', 'title', 'state_name', 'priority_name', 'owner_id', 'owner_name', 'foliocontrato', 'created_at_zammad', 'updated_at_zammad', 'close_at_zammad', 'raw_data') as Promise<
+      Array<Record<string, any>>
+    >,
+    knex('zammad_tickets').max({ at: 'updated_at' }).first() as Promise<{ at: Date | null } | undefined>,
+  ]);
+
+  const tickets = rows.map((r) => {
+    let raw: Record<string, unknown> = {};
+    try {
+      raw = typeof r.raw_data === 'string' ? JSON.parse(r.raw_data) : (r.raw_data ?? {});
+    } catch {
+      raw = {};
+    }
+    const { marca, tipo } = titleSegments(r.title);
+    const costo = raw.costo_guia === null || raw.costo_guia === undefined || raw.costo_guia === '' ? null : Number(raw.costo_guia);
+    return {
+      id: String(r.zammad_id),
+      number: r.number,
+      marca,
+      tipo,
+      estado: r.state_name ?? null,
+      estado_resumen: estadoResumen(r.owner_id, r.state_name),
+      prioridad: r.priority_name ?? null,
+      responsable: r.owner_id && r.owner_id !== '1' ? rawText(r.owner_name) : null,
+      guia: rawText(raw.guia),
+      paqueteria: rawText(raw.paqueteria),
+      costo_guia: costo !== null && Number.isFinite(costo) ? costo : null,
+      zona: rawText(raw.zona),
+      folio: rawText(r.foliocontrato),
+      fecha_posible_parto: rawText(raw.fechaposibleparto),
+      urgente: raw.urgente === true,
+      creado: r.created_at_zammad,
+      actualizado: r.updated_at_zammad,
+      cerrado: r.close_at_zammad,
+    };
+  });
+  res.status(200).json({ success: true, tickets, syncedAt: sync?.at ?? null });
+}
+
+const EXPORT_COLUMNS:Array<{ key: keyof PostventaTicketRow | 'marca' | 'tipo'; header: string }> = [
   { key: 'number', header: 'Número' },
   { key: 'title', header: 'Título' },
   { key: 'marca', header: 'Marca' },

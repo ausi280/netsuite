@@ -5,6 +5,7 @@ import { LoadingState } from '../components/common/LoadingState';
 import { ErrorState } from '../components/common/ErrorState';
 import { LeadActionModal, type LeadAction } from '../components/crm/LeadActionModals';
 import { NewTaskModal, TaskList } from '../components/crm/Tasks';
+import { LeadHcCard } from '../components/crm/LeadHcCard';
 import { DuplicatesBox, LeadFields } from '../components/crm/LeadForm';
 import { leadFormErrors, leadFormFrom, leadInputFrom, useDuplicates, type LeadFormState } from '../components/crm/leadFormState';
 import {
@@ -38,9 +39,9 @@ function Phones({ phones }: { phones: LeadPhone[] }) {
     <span className={styles.contactLinks}>
       {phones.map((p) => (
         <span key={p.telefono} style={{ display: 'block' }}>
-          <a href={`tel:${p.telefono}`}>📞 {p.telefono}</a>
+          <a href={`tel:${p.telefono}`}>{p.telefono}</a>
           <a href={`https://wa.me/52${p.telefono}`} target="_blank" rel="noopener noreferrer">
-            💬 WhatsApp
+            WhatsApp
           </a>
           <span className={styles.muted}>
             {p.tipo}
@@ -64,7 +65,7 @@ function TitularCard({ title, nombre, correo, ciudad, phones }: { title: string;
             <span>Teléfonos</span>
             <Phones phones={phones} />
             <span>Correo</span>
-            <span>{correo ? <a href={`mailto:${correo}`}>✉ {correo}</a> : '—'}</span>
+            <span>{correo ? <a href={`mailto:${correo}`}>{correo}</a> : '—'}</span>
             <span>Ciudad</span>
             <span>{ciudad ?? '—'}</span>
           </div>
@@ -87,7 +88,7 @@ function EditPanel({ lead, meta, onDone }: { lead: LeadDetail; meta: CrmMeta; on
     <label className={pageStyles.field}>
       <span className={pageStyles.label}>Canal / tipo de canal</span>
       <input className={pageStyles.input} value={`${lead.tipo_canal} · ${lead.canal}`} disabled />
-      <span className={styles.muted}>🔒 No editable</span>
+      <span className={styles.muted}>No editable</span>
     </label>
   );
   function submit() {
@@ -226,7 +227,7 @@ export function LeadDetailPage() {
             ) : null}
             {active || L.etapa === 'venta' ? (
               <button type="button" className={pageStyles.secondaryButton} onClick={() => setEditing(true)}>
-                ✏ Editar prospecto
+                Editar prospecto
               </button>
             ) : null}
             {rights.assign && active ? (
@@ -282,7 +283,7 @@ export function LeadDetailPage() {
                     <span>Canal / tipo</span>
                     <span>
                       {L.canal} · {L.tipo_canal}
-                      <span className={styles.lock}>🔒 fijo</span>
+                      <span className={styles.lock}>fijo</span>
                     </span>
                     <span>Médico</span>
                     <span>{L.medico_nombre ?? '—'}</span>
@@ -307,6 +308,7 @@ export function LeadDetailPage() {
               </div>
               <TitularCard title="Titular 1 · Madre" nombre={L.t1_nombre} correo={L.t1_correo} ciudad={L.t1_ciudad} phones={L.phones.filter((p) => p.titular === 't1')} />
               <TitularCard title="Titular 2 · Padre" nombre={L.t2_nombre} correo={L.t2_correo} ciudad={L.t2_ciudad} phones={L.phones.filter((p) => p.titular === 't2')} />
+              <LeadHcCard lead={L} canWork={Boolean(rights?.work)} />
             </>
           )}
         </div>

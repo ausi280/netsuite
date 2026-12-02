@@ -10,6 +10,7 @@ import { ReportPage } from './pages/ReportPage';
 import { ReportDetailPage } from './pages/ReportDetailPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminPricingPage } from './pages/AdminPricingPage';
+import { DomiciliacionPage } from './pages/DomiciliacionPage';
 import { CommissionsPage } from './pages/CommissionsPage';
 import { ProspectosPage } from './pages/ProspectosPage';
 import { CuentasPage } from './pages/CuentasPage';
@@ -28,6 +29,9 @@ import { LeadsPage } from './pages/LeadsPage';
 import { LeadDetailPage } from './pages/LeadDetailPage';
 import { CrmTasksPage } from './pages/CrmTasksPage';
 import { CrmCalendarPage } from './pages/CrmCalendarPage';
+import { CrmDashboardPage } from './pages/CrmDashboardPage';
+import { CrmMetasPage } from './pages/CrmMetasPage';
+import { PublicHcPage } from './pages/PublicHcPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 // recharts is a sizeable dependency only needed on these chart pages - lazy-loading it keeps the
@@ -39,6 +43,7 @@ const ZammadTicketsAnalyticsPage = lazy(() =>
   import('./pages/ZammadTicketsAnalyticsPage').then((m) => ({ default: m.ZammadTicketsAnalyticsPage }))
 );
 const MedicosArgentinaPage = lazy(() => import('./pages/MedicosArgentinaPage').then((m) => ({ default: m.MedicosArgentinaPage })));
+const AreaCommissionsPage = lazy(() => import('./pages/AreaCommissionsPage').then((m) => ({ default: m.AreaCommissionsPage })));
 const HrReportPage = lazy(() => import('./pages/HrReportPage').then((m) => ({ default: m.HrReportPage })));
 const MarketingReportPage = lazy(() => import('./pages/MarketingReportPage').then((m) => ({ default: m.MarketingReportPage })));
 const MarketingInputsPage = lazy(() => import('./pages/MarketingInputsPage').then((m) => ({ default: m.MarketingInputsPage })));
@@ -62,6 +67,8 @@ export function App() {
             </PageTransition>
           }
         />
+        {/* Public - the client's one-time historia clínica link, no sign-in. */}
+        <Route path="/hc/:token" element={<PublicHcPage />} />
         <Route
           path="/"
           element={
@@ -122,6 +129,26 @@ export function App() {
             <RequireAuth>
               <PageTransition>
                 <LeadsPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/crm/metas"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <CrmMetasPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/crm/dashboard"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <CrmDashboardPage />
               </PageTransition>
             </RequireAuth>
           }
@@ -202,6 +229,16 @@ export function App() {
             <RequireAuth>
               <PageTransition>
                 <CuentasPage />
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/cobranza-domiciliacion"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <DomiciliacionPage />
               </PageTransition>
             </RequireAuth>
           }
@@ -331,6 +368,18 @@ export function App() {
               <PageTransition>
                 <Suspense fallback={<LoadingState label="Cargando..." />}>
                   <LogisticaTicketPage />
+                </Suspense>
+              </PageTransition>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/comisiones-areas"
+          element={
+            <RequireAuth>
+              <PageTransition>
+                <Suspense fallback={<LoadingState label="Cargando..." />}>
+                  <AreaCommissionsPage />
                 </Suspense>
               </PageTransition>
             </RequireAuth>

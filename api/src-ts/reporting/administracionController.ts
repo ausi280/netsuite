@@ -8,6 +8,11 @@ export function isAdministracionAllowed(permissions?: UserPermissions): boolean 
   return Boolean(permissions?.isAdmin || permissions?.allowedEntities.has('administracion'));
 }
 
+/** ?empresa= - one empresa's subsidiaria key ('5', '20', 'BR-CORDVIDA'...); absent/invalid = all. */
+function empresaParam(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9-]{1,30}$/.test(value) ? value : null;
+}
+
 function isDateOnly(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
@@ -56,7 +61,7 @@ export async function getAnualidadesRoute(req: Request, res: Response): Promise<
     return;
   }
 
-  const data = await getAnualidadesReport(knex, from, to);
+  const data = await getAnualidadesReport(knex, from, to, empresaParam(req.query.empresa));
   res.status(200).json({ success: true, data });
 }
 
@@ -76,6 +81,6 @@ export async function getAnualidadesFlujoRoute(req: Request, res: Response): Pro
     return;
   }
 
-  const data = await getAnualidadesFlujoReport(knex, from, to);
+  const data = await getAnualidadesFlujoReport(knex, from, to, empresaParam(req.query.empresa));
   res.status(200).json({ success: true, data });
 }

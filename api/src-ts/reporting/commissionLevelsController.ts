@@ -3,7 +3,7 @@ import knex from '../db/connection';
 import { paramString } from './controller';
 import { isContractsAllowed } from './contractReportsController';
 import { getEmployeesWithLevels, setEmployeeLevels } from './employeeDetailsRepository';
-import { deleteLevelTier, getAllLevelTiers, upsertLevelTier } from './commissionTiersRepository';
+import { deleteLevelTier, getAllLevelTiers, setMetaTier, upsertLevelTier } from './commissionTiersRepository';
 
 /** GET /api/reports/commission-levels/employees — every employee with their currently assigned nivel. */
 export async function listEmployeeLevelsRoute(req: Request, res: Response): Promise<void> {
@@ -23,9 +23,9 @@ function parseNivelField(value: unknown): { ok: true; value: string | null } | {
 }
 
 /** PATCH /api/reports/commission-levels/employees/:id — body { nivel_contratos: string | null,
- * nivel_otros_contratos: string | null }. Both niveles are always sent together and saved
- * together - Contratos and Otros Contratos sales use independent tiers (they don't sum together
- * for tier resolution), so each has its own nivel. */
+ * nivel_otros_contratos: string | null, nivel_fcells?: string | null }. Contratos, Otros Contratos and
+ * FCells sales use independent tiers (they don't sum together for tier resolution), so each has its
+ * own nivel. nivel_fcells omitted = keep the current one. */
 export async function updateEmployeeLevelRoute(req: Request, res: Response): Promise<void> {
   if (!isContractsAllowed(req.permissions)) {
     res.status(403).json({ success: false, message: 'No tienes permiso para modificar esta configuración.' });
@@ -36,12 +36,17 @@ export async function updateEmployeeLevelRoute(req: Request, res: Response): Pro
   const body = req.body ?? {};
   const nivelContratos = parseNivelField(body.nivel_contratos);
   const nivelOtrosContratos = parseNivelField(body.nivel_otros_contratos);
-  if (!nivelContratos.ok || !nivelOtrosContratos.ok) {
-    res.status(400).json({ success: false, message: 'nivel_contratos y nivel_otros_contratos deben ser un string o null.' });
+  const nivelFcells = body.nivel_fcells === undefined ? null : parseNivelField(body.nivel_fcells);
+  if (!nivelContratos.ok || !nivelOtrosContratos.ok || (nivelFcells && !nivelFcells.ok)) {
+    res.status(400).json({ success: false, message: 'nivel_contratos, nivel_otros_contratos y nivel_fcells deben ser un string o null.' });
     return;
   }
 
-  await setEmployeeLevels(knex, employeeId, { nivel_contratos: nivelContratos.value, nivel_otros_contratos: nivelOtrosContratos.value });
+  await setEmployeeLevels(knex, employeeId, {
+    nivel_contratos: nivelContratos.value,
+    nivel_otros_contratos: nivelOtrosContratos.value,
+    ...(nivelFcells ? { nivel_fcells: nivelFcells.value } : {}),
+  });
   res.status(200).json({ success: true });
 }
 
@@ -110,5 +115,27 @@ export async function deleteCommissionTierRoute(req: Request, res: Response): Pr
   }
 
   await deleteLevelTier(knex, id);
+  res.status(200).json({ success: true });
+}
+
+/** PUT /api/reports/commission-levels/tiers/:id/meta - body { es_meta: boolean }. Marks the tier as its
+ * nivel's monthly sales goal (the Metas report / Plan de trabajo); the nivel's other tiers are unmarked. */
+export async function setCommissionTierMetaRoute(req: Request, res: Response): Promise<void> {
+  if (!isContractsAllowed(req.permissions)) {
+    res.status(403).json({ success: false, message: 'No tienes permiso para modificar esta configuración.' });
+    return;
+  }
+
+  const id = Number(paramString(req.params.id));
+  const esMeta = req.body?.es_meta;
+  if (!Number.isInteger(id) || id <= 0 || typeof esMeta !== 'boolean') {
+    res.status(400).json({ success: false, message: 'Provide a valid tier id and es_meta (boolean).' });
+    return;
+  }
+
+  if (!(await setMetaTier(knex, id, esMeta))) {
+    res.status(404).json({ success: false, message: 'Tier not found.' });
+    return;
+  }
   res.status(200).json({ success: true });
 }

@@ -50,7 +50,7 @@ export function LeadCreateModal({ meta, defaultServicio, onClose, onCreated }: {
     <>
       <label className={pageStyles.field}>
         <span className={pageStyles.label}>
-          Tipo de canal 🔒 <i className={styles.req}>*</i>
+          Tipo de canal <i className={styles.req}>*</i>
         </span>
         <select
           className={pageStyles.input}
@@ -70,7 +70,7 @@ export function LeadCreateModal({ meta, defaultServicio, onClose, onCreated }: {
       </label>
       <label className={pageStyles.field}>
         <span className={pageStyles.label}>
-          Canal 🔒 <i className={styles.req}>*</i>
+          Canal <i className={styles.req}>*</i>
         </span>
         <select className={pageStyles.input} value={canal} onChange={(e) => setCanal(e.target.value)} disabled={!tipoCanal}>
           <option value="">{tipoCanal ? 'Selecciona...' : 'Elige el tipo primero'}</option>
@@ -80,7 +80,7 @@ export function LeadCreateModal({ meta, defaultServicio, onClose, onCreated }: {
             </option>
           ))}
         </select>
-        <span className={styles.muted}>🔒 El canal queda fijo al grabar.</span>
+        <span className={styles.muted}>El canal queda fijo al grabar.</span>
       </label>
     </>
   );

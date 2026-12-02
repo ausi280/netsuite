@@ -29,6 +29,13 @@ interface SesameAssignation {
 interface SesameEntryPoint {
   date: string | null;
   origin: string | null;
+  /** Sesame office (core/v3/offices) the check-in was made at, when the device / geofence knows it. */
+  officeId?: string | null;
+}
+
+interface SesameOffice {
+  id: string;
+  name: string;
 }
 
 interface SesameWorkEntry {
@@ -70,6 +77,9 @@ export interface AsistenciaDay {
   lunchIn: string | null;
   /** Any of the day's work entries used a remote / home office check type. */
   ho: boolean;
+  /** Tipo de registro: the remote check type ("Home Office"), else "Oficina · <Sesame office>", else
+   * the check type's own name (e.g. "Travel"), else "Sin oficina". */
+  tipo: string;
   workedMin: number;
   origin: string | null;
 }
@@ -117,6 +127,7 @@ const loadEmployees = () => cached('emps', 30 * MIN, () => getAllPages<SesameEmp
 const loadAssignations = () => cached('depts', 30 * MIN, () => getAllPages<SesameAssignation>('/core/v3/employee-department-assignations'));
 const loadCheckTypes = () => cached('checkTypes', 60 * MIN, () => getAllPages<SesameCheckType>('/schedule/v1/check-types'));
 const loadBreaks = () => cached('breaks', 60 * MIN, () => getAllPages<SesameWorkBreak>('/schedule/v1/work-breaks'));
+const loadOffices = () => cached('offices', 60 * MIN, () => getAllPages<SesameOffice>('/core/v3/offices').catch(() => [] as SesameOffice[]));
 
 /** Work entries for the range. Ranges that include today are refreshed every 5 minutes; past ones every 30. */
 function loadWorkEntries(from: string, to: string, today: string) {
@@ -244,11 +255,12 @@ interface BuildOptions {
 
 export async function buildAsistenciaReport(db: Knex, opts: BuildOptions): Promise<AsistenciaReport> {
   const today = mexicoToday();
-  const [sesameEmployees, assignations, checkTypes, breaks, entries, people] = await Promise.all([
+  const [sesameEmployees, assignations, checkTypes, breaks, offices, entries, people] = await Promise.all([
     loadEmployees(),
     loadAssignations(),
     loadCheckTypes(),
     loadBreaks(),
+    loadOffices(),
     loadWorkEntries(opts.from, opts.to, today),
     loadPeopleforce(db),
   ]);
@@ -298,6 +310,18 @@ export async function buildAsistenciaReport(db: Knex, opts: BuildOptions): Promi
 
   const remoteTypes = new Set(checkTypes.filter((c) => c.checkTypeWorkType === 'remote' || /home/i.test(c.name)).map((c) => c.id));
   const lunchBreaks = new Set(breaks.filter((b) => /comida|lunch|almuerzo/i.test(b.name)).map((b) => b.id));
+  const checkTypeName = new Map(checkTypes.map((c) => [c.id, c.name.trim()]));
+  const officeName = new Map(offices.map((o) => [o.id, o.name.trim()]));
+  // Tipo de registro of a day's work entries - see AsistenciaDay.tipo.
+  const tipoOf = (work: SesameWorkEntry[]): string => {
+    const remote = work.find((w) => w.workCheckTypeId && remoteTypes.has(w.workCheckTypeId));
+    if (remote) return checkTypeName.get(remote.workCheckTypeId as string) ?? 'Remoto';
+    const office = work.map((w) => w.workEntryIn?.officeId).find((id): id is string => Boolean(id && officeName.has(id)));
+    if (office) return `Oficina · ${officeName.get(office)}`;
+    const typed = work.find((w) => w.workCheckTypeId && checkTypeName.has(w.workCheckTypeId));
+    if (typed) return checkTypeName.get(typed.workCheckTypeId as string) as string;
+    return 'Sin oficina';
+  };
 
   const employees: AsistenciaEmployee[] = inScope.map((e) => {
     const pf = pfFor(e);
@@ -329,6 +353,7 @@ export async function buildAsistenciaReport(db: Knex, opts: BuildOptions): Promi
         lunchOut: lunch?.workEntryIn?.date ? localTime(lunch.workEntryIn.date) : null,
         lunchIn: lunch?.workEntryOut?.date ? localTime(lunch.workEntryOut.date) : null,
         ho: work.some((w) => w.workCheckTypeId && remoteTypes.has(w.workCheckTypeId)),
+        tipo: tipoOf(work),
         workedMin: Math.round(work.reduce((sum, w) => sum + (w.workedSeconds ?? 0), 0) / 60),
         origin: work[0].workEntryIn?.origin ?? null,
       };

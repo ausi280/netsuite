@@ -115,14 +115,15 @@ function currentYearRange() {
  * chart per measure (each on its own scale - charges due run ~50x the starts/ends) and a table with
  * units and USD side by side. Defaults to January-December of the current year.
  */
-export function AnualidadesFlujoSection() {
+/** `empresa` / `empresaLabel` come from the page's Empresa filter ('' = every empresa). */
+export function AnualidadesFlujoSection({ empresa = '', empresaLabel = '' }: { empresa?: string; empresaLabel?: string }) {
   const [draft, setDraft] = useState(currentYearRange);
   const [applied, setApplied] = useState(draft);
   const [indicator, setIndicator] = useState<Indicator>('units');
   const [country, setCountry] = useState(LATAM);
   const [grouping, setGrouping] = useState<Grouping>('month');
 
-  const { data, isLoading, isFetching, isError, error, refetch } = useAnualidadesFlujoReport(applied.from, applied.to);
+  const { data, isLoading, isFetching, isError, error, refetch } = useAnualidadesFlujoReport(applied.from, applied.to, empresa);
   const pending = draft.from !== applied.from || draft.to !== applied.to;
   const rangeInvalid = !draft.from || !draft.to || draft.from > draft.to;
   const load = () => {
@@ -163,6 +164,7 @@ export function AnualidadesFlujoSection() {
     <>
       <h2 className={pageStyles.sectionTitle}>
         <span className={pageStyles.accent}>Anualidades</span>: inician, se cobran y terminan
+        {empresaLabel ? <span className={pageStyles.sectionMeta}>{empresaLabel}</span> : null}
       </h2>
       <section className={chartStyles.chartCard}>
         <div className={commonStyles.filters}>

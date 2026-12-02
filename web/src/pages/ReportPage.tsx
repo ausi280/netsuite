@@ -47,8 +47,8 @@ export function ReportPage() {
   const isVendorTransactions = entityKey === 'vendor-transactions';
   const vendorId = isVendorTransactions ? searchParams.get('vendorId') ?? '' : '';
   const isContracts = entityKey === 'contracts';
-  // Otros Contratos (its own Fecha) and Contratos (Fecha de alta) have a date-range filter.
-  const hasDateRangeFilter = entityKey === 'otros-contratos' || isContracts;
+  // Otros Contratos (its own Fecha), Contratos and Contratos FCells (Fecha de alta) have a date-range filter.
+  const hasDateRangeFilter = entityKey === 'otros-contratos' || entityKey === 'fcells-contratos' || isContracts;
   const dateFrom = hasDateRangeFilter ? searchParams.get('dateFrom') ?? '' : '';
   const dateTo = hasDateRangeFilter ? searchParams.get('dateTo') ?? '' : '';
   // Contratos-only: saldo inicial filter + the "factura inicial" columns, same as Reporte Contratos.
@@ -80,6 +80,8 @@ export function ReportPage() {
   const { data: entitiesResult } = useEntities();
   const canAccessCommissions = Boolean(entitiesResult?.canAccessCommissions);
   const canAccessCobranzaCommissions = Boolean(entitiesResult?.canAccessCobranzaCommissions);
+  // Contratos through cobranza access only: list + contract view, no export / factura / other reports.
+  const contractsLimited = isContracts && Boolean(entitiesResult?.contractsLimited);
   const { getAccessToken } = useApiToken();
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -247,7 +249,7 @@ export function ReportPage() {
             Ver comisiones
           </Link>
         ) : null}
-        {entityKey === 'contracts' ? (
+        {entityKey === 'contracts' && !contractsLimited ? (
           <Link to="/reports/notas" className={styles.graphsLink}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M4 4h16v12H7l-3 3V4z" />
@@ -257,7 +259,7 @@ export function ReportPage() {
             Ver notas
           </Link>
         ) : null}
-        {entityKey === 'contracts' ? (
+        {entityKey === 'contracts' && !contractsLimited ? (
           <Link to="/reports/colombia-renovaciones" className={styles.graphsLink}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-3-6.7" />
@@ -266,7 +268,7 @@ export function ReportPage() {
             Ver renovaciones Colombia
           </Link>
         ) : null}
-        {entityKey === 'contracts' ? (
+        {entityKey === 'contracts' && !contractsLimited ? (
           <Link to="/reports/contratos-report" className={styles.graphsLink}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -319,10 +321,10 @@ export function ReportPage() {
               : undefined
         }
         dateRangeFilter={hasDateRangeFilter ? { from: dateFrom, to: dateTo, onChange: handleDateRangeChange } : undefined}
-        onExport={handleExport}
+        onExport={contractsLimited ? undefined : handleExport}
         isExporting={isExporting}
       />
-      {isContracts ? (
+      {isContracts && !contractsLimited ? (
         <label className={styles.facturaToggle}>
           <input type="checkbox" checked={showFactura} onChange={(event) => updateParams({ factura: event.target.checked ? '1' : null })} />
           Mostrar factura inicial (cuota de procesamiento)

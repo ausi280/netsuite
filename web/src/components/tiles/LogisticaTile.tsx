@@ -38,7 +38,7 @@ export function LogisticaTile({ reduceMotion }: LogisticaTileProps) {
         </span>
       </div>
       <p className={styles.label}>Logística</p>
-      <p className={styles.meta}>Recolección, kits, envíos y guías</p>
+      <p className={styles.meta}>Mis solicitudes, estatus y guías · nueva solicitud</p>
     </MotionLink>
   );
 }

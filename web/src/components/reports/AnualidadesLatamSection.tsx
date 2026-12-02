@@ -107,7 +107,8 @@ function CosechaTooltip({ active, payload, label, indicator, measure }: {
  * accepts future months, but only anualidades already due or due this month are counted - that
  * rule is shown as the section's subtitle since it's expected to change.
  */
-export function AnualidadesLatamSection() {
+/** `empresa` / `empresaLabel` come from the page's Empresa filter ('' = every empresa). */
+export function AnualidadesLatamSection({ empresa = '', empresaLabel = '' }: { empresa?: string; empresaLabel?: string }) {
   const [draft, setDraft] = useState(() => {
     const now = new Date();
     return { from: toMonth(new Date(now.getFullYear(), now.getMonth() - 11, 1)), to: toMonth(now) };
@@ -116,7 +117,7 @@ export function AnualidadesLatamSection() {
   const [indicator, setIndicator] = useState<Indicator>('units');
   const [measure, setMeasure] = useState<Measure>('total');
 
-  const { data, isLoading, isFetching, isError, error, refetch } = useAnualidadesReport(applied.from, applied.to);
+  const { data, isLoading, isFetching, isError, error, refetch } = useAnualidadesReport(applied.from, applied.to, empresa);
   const pending = draft.from !== applied.from || draft.to !== applied.to;
   const rangeInvalid = !draft.from || !draft.to || draft.from > draft.to;
   const load = () => {
@@ -157,6 +158,7 @@ export function AnualidadesLatamSection() {
     <>
       <h2 className={pageStyles.sectionTitle}>
         <span className={pageStyles.accent}>Anualidades</span> LATAM
+        {empresaLabel ? <span className={pageStyles.sectionMeta}>{empresaLabel}</span> : null}
       </h2>
       <p className={pageStyles.ruleBanner}>{data?.rule ?? 'Solo anualidades ya vencidas o que vencen en el mes en curso'}</p>
       <section className={chartStyles.chartCard}>

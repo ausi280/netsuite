@@ -125,16 +125,16 @@ export function VisitRegisterModal({ plan, activity, today, onClose }: { plan: W
         {done ? (
           <>
             <div className={styles.done}>
-              <div className={styles.doneIcon}>🩺</div>
+              <div className={styles.doneIcon}>✓</div>
               <b>{medico.nombre || hospital.nombre}</b>
               <div className={styles.muted}>
                 {fd(today)} · {done.hora} · {tipo}
               </div>
             </div>
             <div className={styles.geo}>
-              📅 Plan de trabajo: {done.fueraPlan ? <>agregada como <b>visita fuera de plan</b> y marcada realizada</> : <b>marcada como realizada</b>}
+              Plan de trabajo: {done.fueraPlan ? <>agregada como <b>visita fuera de plan</b> y marcada realizada</> : <b>marcada como realizada</b>}
             </div>
-            <div className={styles.geo}>📍 Ubicación enviada{geo.status === 'ok' ? ` (±${geo.precision} m)` : ''}</div>
+            <div className={styles.geo}>Ubicación enviada{geo.status === 'ok' ? ` (±${geo.precision} m)` : ''}</div>
             <div className={pageStyles.modalButtons}>
               <button type="button" className={pageStyles.primaryButton} onClick={onClose}>
                 Listo
@@ -188,11 +188,11 @@ export function VisitRegisterModal({ plan, activity, today, onClose }: { plan: W
               </div>
             </div>
             <div className={`${styles.geo} ${geo.status === 'error' ? styles.geoWarn : ''}`}>
-              {geo.status === 'locating' ? '📍 Tomando tu ubicación...' : null}
-              {geo.status === 'ok' ? `📍 Ubicación lista (±${geo.precision} m). Fecha y hora: hoy, al guardar.` : null}
+              {geo.status === 'locating' ? 'Tomando tu ubicación...' : null}
+              {geo.status === 'ok' ? `Ubicación lista (±${geo.precision} m). Fecha y hora: hoy, al guardar.` : null}
               {geo.status === 'error' ? (
                 <>
-                  📍 {geo.message} La ubicación es obligatoria para registrar la visita: actívala en el navegador o el teléfono.{' '}
+                  {geo.message} La ubicación es obligatoria para registrar la visita: actívala en el navegador o el teléfono.{' '}
                   <button type="button" className={pageStyles.secondaryButton} onClick={() => locate(setGeo)}>
                     Reintentar
                   </button>

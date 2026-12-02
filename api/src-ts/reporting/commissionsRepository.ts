@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { applySubsidiaryRestriction, parseSubsidiaryFilter } from './reportingRepository';
+import { FCELLS_ITEMS } from '../services/fcellsInvoiceLineSyncService';
 import { getEmployeeLevelsMap } from './employeeDetailsRepository';
 import { getAllLevelTiers, resolveCommissionPercentage } from './commissionTiersRepository';
 
@@ -152,6 +153,8 @@ export interface ContractCommission {
   /** Cryo.dbo.Contrato.ID_Contrato (see getLegacyContractMatches) - null outside Mexico, or when
    * the contract can't be matched to CryoWeb by name nor folio. */
   id_contrato_cryoweb: number | null;
+  /** Cryo.dbo.Contrato.Folio of that same CryoWeb row - null when there is no match. */
+  folio_cryoweb: string | null;
   /** Package as service types, e.g. "S+T+ADN" - see tipoServicio. */
   tipo_servicio: string | null;
   /** Multi-year package: how many distinct años of Anualidad it carries, 0 for a single año. Can be
@@ -244,8 +247,21 @@ export interface VendedorCommissionGroup {
   /** Sum of every otros-contrato's tier_commission - its own separate transaction from
    * contracts_commission. Null when redacted. */
   otros_contratos_commission: number | null;
-  /** contracts_commission + otros_contratos_commission - shown for convenience, not itself a
-   * payout. Null when redacted (see total_ventas_contratos_periodo). */
+  /** The vendedor's FCells nivel - FCells sales (see getFcellsSales) are their own third
+   * commission, independent from the other two niveles. */
+  nivel_fcells: string | null;
+  /** This vendedor's TOTAL FCells sales for the period (same scope rules as
+   * total_ventas_otros_contratos_periodo). Null when redacted. */
+  total_ventas_fcells_periodo: number | null;
+  /** Rate resolved from total_ventas_fcells_periodo under nivel_fcells. */
+  tier_percentage_fcells: number | null;
+  /** FCells sales - never also listed in otros_contratos. */
+  fcells: OtrosContratoCommission[];
+  fcells_count: number;
+  /** Sum of every FCells sale's tier_commission - its own payout. Null when redacted. */
+  fcells_commission: number | null;
+  /** contracts_commission + otros_contratos_commission + fcells_commission - shown for convenience,
+   * not itself a payout. Null when redacted (see total_ventas_contratos_periodo). */
   total_commission: number | null;
 }
 
@@ -265,8 +281,10 @@ export function redactCommissionAmounts(groups: VendedorCommissionGroup[]): Vend
     ...group,
     total_ventas_contratos_periodo: null,
     total_ventas_otros_contratos_periodo: null,
+    total_ventas_fcells_periodo: null,
     contracts_commission: null,
     otros_contratos_commission: null,
+    fcells_commission: null,
     total_commission: null,
     contracts: group.contracts.map((contract) => ({
       ...contract,
@@ -279,6 +297,7 @@ export function redactCommissionAmounts(groups: VendedorCommissionGroup[]): Vend
       total_commission: null,
     })),
     otros_contratos: group.otros_contratos.map((otros) => ({ ...otros, monto: null, tier_commission: null })),
+    fcells: group.fcells.map((otros) => ({ ...otros, monto: null, tier_commission: null })),
   }));
 }
 
@@ -289,6 +308,7 @@ const CURRENCY_COLUMN = 'C.custrecord_cryo_moneda';
 const FECHA_INICIO_DATE_SQL = `TRY_CONVERT(date, C.custrecord_cryo_finicio, 103)`;
 
 const OTROS_SUBSIDIARY_COLUMN = 'O.custrecord_cryo_subsidiaria_otroscontrat';
+
 const OTROS_CURRENCY_COLUMN = 'PS.custrecord_cryo_monedaprecio';
 // Same raw NetSuite locale date string shape as custrecord_cryo_finicio above.
 const OTROS_FECHA_DATE_SQL = `TRY_CONVERT(date, O.custrecord_cryo_fecha_otroscontratos, 103)`;
@@ -357,6 +377,123 @@ interface OtrosContratoRow {
   moneda: string | null;
 }
 
+/** FCells subsidiaria - every FCells sale belongs to it. */
+const FCELLS_SUBSIDIARY_ID = '12';
+/** Group for FCells sales whose contract has no vendedor (or that match no FCells contract): listed
+ * so what's missing is visible, never paid - there's no nivel to resolve. */
+export const SIN_VENDEDOR_ID = 'sin-vendedor';
+const SIN_VENDEDOR_NOMBRE = 'Sin vendedor (FCells)';
+/** An invoice can come up to this many days before its contract's processing date. */
+const FCELLS_CONTRACT_GRACE_DAYS = 31;
+/** Reaplicación de fibroblastos (2967) belongs to a fibroblastos contract (2963) - any other
+ * producto matches only itself. */
+const FCELLS_COMPATIBLE_PRODUCTOS: Record<string, string[]> = { '2967': ['2967', '2963'] };
+
+interface FcellsSale {
+  key: string;
+  tranid: string | null;
+  /** YYYY-MM-DD. */
+  fecha: string;
+  item_nombre: string;
+  contrato: string | null;
+  monto: number;
+  moneda: string | null;
+  vendedor_id: string | null;
+  vendedor_nombre: string | null;
+}
+
+/**
+ * FCells sales of one month: every FCells product line (cultivos and reaplicaciones,
+ * FCELLS_ITEMS) of a non-voided FCells invoice dated in the month, amount without IVA. The FCells
+ * contract record (customrecord_cryo_fcells) has no amount, so the invoice line is the sale; it's
+ * tied to the contract through the paciente (= the invoice's customer): the paciente's contract for
+ * a compatible producto, latest dated (processing date, else alta) no later than
+ * FCELLS_CONTRACT_GRACE_DAYS after the invoice - else their latest compatible one, else their latest
+ * one. The vendedor is the invoice's own "Asesor" (transaction.employee); when the invoice has
+ * none, that contract's custrecord_cryo_vendedorfcells; neither = Sin vendedor.
+ */
+async function getFcellsSales(db: Knex, month: number, year: number): Promise<FcellsSale[]> {
+  const lines: Array<{
+    invoice_id: string;
+    line_id: string;
+    tranid: string | null;
+    fecha: string;
+    customer_id: string | null;
+    item_id: string | null;
+    amount: string | number | null;
+    currency: string | null;
+    asesor_id: string | null;
+    asesor_nombre: string | null;
+  }> = await db.raw(
+      `SELECT L.invoice_id, L.line_id, L.tranid, CONVERT(varchar(10), L.trandate, 23) AS fecha, L.customer_id, L.item_id, L.amount, L.currency,
+              L.asesor_id, E.entityid AS asesor_nombre
+       FROM netsuite_fcells_invoice_lines L
+       LEFT JOIN netsuite_employees E ON E.netsuite_id = L.asesor_id
+       WHERE ISNULL(L.voided, 'F') <> 'T' AND MONTH(L.trandate) = ? AND YEAR(L.trandate) = ?
+       ORDER BY L.trandate, L.tranid, CAST(L.line_id AS int)`,
+      [month, year],
+    );
+  if (lines.length === 0) return [];
+
+  const pacientes = Array.from(new Set(lines.map((l) => l.customer_id).filter((p): p is string => Boolean(p))));
+  const contracts: Array<{ name: string | null; paciente: string; producto: string | null; fecha: string | null; vendedor_id: string | null; vendedor_nombre: string | null }> = [];
+  for (let i = 0; i < pacientes.length; i += 1000) {
+    const chunk = pacientes.slice(i, i + 1000);
+    contracts.push(
+      ...(await db('netsuite_fcells_contratos as F')
+        .leftJoin('netsuite_employees as VEND', 'VEND.netsuite_id', 'F.custrecord_cryo_vendedorfcells')
+        .whereIn('F.custrecord_cryo_pacientefcells', chunk)
+        .whereRaw("ISNULL(F.isinactive, 'F') <> 'T'")
+        .select(
+          'F.name',
+          'F.custrecord_cryo_pacientefcells as paciente',
+          'F.custrecord_cryo_productofcells as producto',
+          db.raw(
+            'CONVERT(varchar(10), ISNULL(TRY_CONVERT(date, F.custrecord_cryo_fecha_procesamiento, 103), TRY_CONVERT(date, F.custrecord_cryo_fechaalta, 103)), 23) AS fecha',
+          ),
+          'F.custrecord_cryo_vendedorfcells as vendedor_id',
+          'VEND.entityid as vendedor_nombre',
+        )),
+    );
+  }
+  const byPaciente = new Map<string, typeof contracts>();
+  for (const c of contracts) byPaciente.set(c.paciente, [...(byPaciente.get(c.paciente) ?? []), c]);
+  const latest = (list: typeof contracts) => list.reduce<(typeof contracts)[number] | null>((best, c) => (!best || (c.fecha ?? '') > (best.fecha ?? '') ? c : best), null);
+
+  return lines.map((line) => {
+    const own = line.customer_id ? (byPaciente.get(line.customer_id) ?? []) : [];
+    const productos: string[] = FCELLS_COMPATIBLE_PRODUCTOS[line.item_id ?? ''] ?? (line.item_id ? [line.item_id] : []);
+    const compatible = own.filter((c) => c.producto !== null && productos.includes(c.producto));
+    const limit = new Date(Date.parse(line.fecha) + FCELLS_CONTRACT_GRACE_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const contract = latest(compatible.filter((c) => (c.fecha ?? '') <= limit)) ?? latest(compatible) ?? latest(own);
+    return {
+      key: `${line.invoice_id}-${line.line_id}`,
+      tranid: line.tranid,
+      fecha: line.fecha,
+      item_nombre: FCELLS_ITEMS[line.item_id ?? ''] ?? `Artículo ${line.item_id ?? '?'}`,
+      contrato: contract?.name ?? null,
+      monto: Number(line.amount ?? 0),
+      moneda: line.currency,
+      // The invoice's Asesor wins; the contract's vendedor only fills in when it's empty.
+      vendedor_id: line.asesor_id ?? contract?.vendedor_id ?? null,
+      vendedor_nombre: line.asesor_id ? (line.asesor_nombre ?? `Empleado ${line.asesor_id}`) : (contract?.vendedor_nombre ?? null),
+    };
+  });
+}
+
+function buildFcellsCommission(sale: FcellsSale, tierPercentage: number | null): OtrosContratoCommission {
+  return {
+    netsuite_id: sale.key,
+    name: sale.tranid,
+    // DD/MM/YYYY, same as an Otros Contrato's NetSuite date.
+    fecha: `${sale.fecha.slice(8, 10)}/${sale.fecha.slice(5, 7)}/${sale.fecha.slice(0, 4)}`,
+    servicio_nombre: `${sale.item_nombre} · ${sale.contrato ?? 'sin contrato FCells'}`,
+    monto: sale.monto,
+    moneda: sale.moneda,
+    tier_commission: tierPercentage !== null ? (sale.monto * tierPercentage) / 100 : 0,
+  };
+}
+
 function baseContractsQuery(db: Knex, month: number, year: number): Knex.QueryBuilder {
   return db('netsuite_contracts as C')
     .leftJoin('netsuite_customers as CUST', 'CUST.netsuite_id', 'C.custrecord_cryo_titularcontrato')
@@ -403,7 +540,7 @@ function baseOtrosContratosQuery(db: Knex, month: number, year: number): Knex.Qu
 /**
  * Resolves a signed-in user (by their Entra email) to a NetSuite employee - and only returns
  * that employee's netsuite_id if they've actually sold at least one contract/otros-contrato as
- * vendedor (an employee row with a matching email but no sales isn't a "salesperson" for this
+ * vendedor (or is an FCells contract's vendedor - an employee row with a matching email but no sales isn't a "salesperson" for this
  * purpose). Used to let a non-admin, non-'contracts'-granted user still reach their OWN
  * commissions - see isCommissionsSelfAllowed in contractReportsController.ts. Case-insensitive
  * since Entra's preferred_username casing isn't guaranteed to match how email was synced from
@@ -418,12 +555,14 @@ export async function resolveSelfVendedorId(db: Knex, email: string | null): Pro
     | undefined;
   if (!employee) return null;
 
-  const [hasContract, hasOtrosContrato] = await Promise.all([
+  const [hasContract, hasOtrosContrato, hasFcells, hasFcellsInvoice] = await Promise.all([
     db('netsuite_contracts').where('custrecord_cryo_vendedor', employee.netsuite_id).select(1).first(),
     db('netsuite_otros_contratos').where('custrecord_cryo_vendedor_otroscontratos', employee.netsuite_id).select(1).first(),
+    db('netsuite_fcells_contratos').where('custrecord_cryo_vendedorfcells', employee.netsuite_id).select(1).first(),
+    db('netsuite_fcells_invoice_lines').where('asesor_id', employee.netsuite_id).select(1).first(),
   ]);
 
-  return hasContract || hasOtrosContrato ? employee.netsuite_id : null;
+  return hasContract || hasOtrosContrato || hasFcells || hasFcellsInvoice ? employee.netsuite_id : null;
 }
 
 /** A service counts as Pagado when either its own statuspagoserv says so, or its matching
@@ -453,12 +592,15 @@ const LEGACY_LOOKUP_CHUNK_SIZE = 1000;
 export interface LegacyContractMatch {
   /** Cryo.dbo.Contrato.ID_Contrato - CryoWeb's own contract id. */
   id_contrato: number;
+  /** Cryo.dbo.Contrato.Folio - CryoWeb's folio for that contract. */
+  folio: string | null;
   docs_completos: boolean;
 }
 
 interface LegacyContratoRow {
   key: string;
   id_contrato: number;
+  folio: string | null;
   docs_completos: boolean | number;
 }
 
@@ -468,6 +610,7 @@ function addLegacyMatch(matches: Map<string, LegacyContractMatch>, row: LegacyCo
   const existing = matches.get(row.key);
   matches.set(row.key, {
     id_contrato: existing?.id_contrato ?? row.id_contrato,
+    folio: existing ? existing.folio : (row.folio?.trim() || null),
     docs_completos: Boolean(existing?.docs_completos) || Boolean(row.docs_completos),
   });
 }
@@ -483,7 +626,7 @@ async function getLegacyContratosBy(legacyDb: Knex, column: 'NetSuite' | 'Folio'
     const rows = (await legacyDb('Cryo.dbo.Contrato')
       .whereNotNull(column)
       .orderBy('ID_Contrato')
-      .select(`${column} as key`, 'ID_Contrato as id_contrato', 'DocsCompletos as docs_completos')) as LegacyContratoRow[];
+      .select(`${column} as key`, 'ID_Contrato as id_contrato', 'Folio as folio', 'DocsCompletos as docs_completos')) as LegacyContratoRow[];
     for (const row of rows) if (wanted.has(row.key)) addLegacyMatch(matches, row);
     return matches;
   }
@@ -492,7 +635,7 @@ async function getLegacyContratosBy(legacyDb: Knex, column: 'NetSuite' | 'Folio'
     const rows = (await legacyDb('Cryo.dbo.Contrato')
       .whereIn(column, chunk)
       .orderBy('ID_Contrato')
-      .select(`${column} as key`, 'ID_Contrato as id_contrato', 'DocsCompletos as docs_completos')) as LegacyContratoRow[];
+      .select(`${column} as key`, 'ID_Contrato as id_contrato', 'Folio as folio', 'DocsCompletos as docs_completos')) as LegacyContratoRow[];
     for (const row of rows) addLegacyMatch(matches, row);
   }
   return matches;
@@ -562,6 +705,7 @@ function buildContractCommission(
   tierPercentage: number | null,
   docsComplete: boolean,
   idContratoCryoWeb: number | null,
+  folioCryoWeb: string | null,
   anualidadBonus: number,
   anualidadPaidYearCount: (distinctYears: number) => number,
 ): ContractCommission {
@@ -626,6 +770,7 @@ function buildContractCommission(
     titular_nombre: contract.titular_nombre,
     folio_sistema_anterior: contract.folio_sistema_anterior,
     id_contrato_cryoweb: idContratoCryoWeb,
+    folio_cryoweb: folioCryoWeb,
     tipo_servicio: tipoServicio(services),
     anios_anticipados: anualidadByYear.size > 1 ? anualidadByYear.size : 0,
     services: serviceLines,
@@ -663,6 +808,9 @@ interface VendorTierContext {
   nivelOtrosByVendor: Map<string, string | null>;
   totalOtrosByVendor: Map<string, number>;
   tierPercentageOtrosByVendor: Map<string, number | null>;
+  nivelFcellsByVendor: Map<string, string | null>;
+  totalFcellsByVendor: Map<string, number>;
+  tierPercentageFcellsByVendor: Map<string, number | null>;
 }
 
 function getOrCreateGroup(groups: Map<string, VendedorCommissionGroup>, vendedorId: string, vendedorNombre: string | null, ctx: VendorTierContext): VendedorCommissionGroup {
@@ -683,6 +831,12 @@ function getOrCreateGroup(groups: Map<string, VendedorCommissionGroup>, vendedor
       otros_contratos: [],
       otros_contratos_count: 0,
       otros_contratos_commission: 0,
+      nivel_fcells: ctx.nivelFcellsByVendor.get(vendedorId) ?? null,
+      total_ventas_fcells_periodo: ctx.totalFcellsByVendor.get(vendedorId) ?? 0,
+      tier_percentage_fcells: ctx.tierPercentageFcellsByVendor.get(vendedorId) ?? null,
+      fcells: [],
+      fcells_count: 0,
+      fcells_commission: 0,
       total_commission: 0,
     };
     groups.set(vendedorId, group);
@@ -736,13 +890,34 @@ export async function getCommissionsByVendedor(
     displayOtrosQb.andWhere(OTROS_CURRENCY_COLUMN, currency);
   }
 
-  const [displayContracts, displayOtros] = await Promise.all([
+  // FCells sales are all FCells-subsidiaria: they show only when the caller may see it and any
+  // requested subsidiary filter includes it.
+  const fcellsAllowed = restrictSubsidiaries === null || restrictSubsidiaries.has(FCELLS_SUBSIDIARY_ID);
+  const fcellsRequested = requestedSubsidiaries.size === 0 || requestedSubsidiaries.has(FCELLS_SUBSIDIARY_ID);
+
+  const [displayContracts, displayOtros, allFcellsSales] = await Promise.all([
     displayContractsQb as Promise<ContractRow[]>,
     displayOtrosQb as Promise<OtrosContratoRow[]>,
+    fcellsAllowed ? getFcellsSales(db, month, year) : Promise.resolve([] as FcellsSale[]),
   ]);
-  if (displayContracts.length === 0 && displayOtros.length === 0) return [];
+  const restrictedToVendedores = Boolean(restrictVendedorIds && restrictVendedorIds.length > 0);
+  const displayFcells = !fcellsRequested
+    ? []
+    : allFcellsSales.filter(
+        (sale) =>
+          (!currency || sale.moneda === currency) &&
+          // "Sin vendedor" only for an unfiltered, full view - it belongs to nobody.
+          (restrictedToVendedores ? sale.vendedor_id !== null && restrictVendedorIds!.includes(sale.vendedor_id) : true),
+      );
+  if (displayContracts.length === 0 && displayOtros.length === 0 && displayFcells.length === 0) return [];
 
-  const vendedorIds = Array.from(new Set([...displayContracts.map((c) => c.vendedor_id), ...displayOtros.map((o) => o.vendedor_id)]));
+  const vendedorIds = Array.from(
+    new Set([
+      ...displayContracts.map((c) => c.vendedor_id),
+      ...displayOtros.map((o) => o.vendedor_id),
+      ...displayFcells.map((s) => s.vendedor_id).filter((v): v is string => v !== null),
+    ]),
+  );
 
   // Every contract/otros-contrato these vendedores have in the period, ignoring the requested
   // subsidiary/currency filter (a display narrowing, not a security boundary) - only the
@@ -839,11 +1014,19 @@ export async function getCommissionsByVendedor(
     const monto = Number(otros.monto ?? 0);
     totalOtrosByVendor.set(otros.vendedor_id, (totalOtrosByVendor.get(otros.vendedor_id) ?? 0) + monto);
   }
+  // FCells sales sum on their own, across every FCells sale of the vendedor in the month.
+  const totalFcellsByVendor = new Map<string, number>();
+  for (const sale of allFcellsSales) {
+    if (!sale.vendedor_id) continue;
+    totalFcellsByVendor.set(sale.vendedor_id, (totalFcellsByVendor.get(sale.vendedor_id) ?? 0) + sale.monto);
+  }
 
   const nivelContratosByVendor = new Map<string, string | null>();
   const nivelOtrosByVendor = new Map<string, string | null>();
   const tierPercentageContratosByVendor = new Map<string, number | null>();
   const tierPercentageOtrosByVendor = new Map<string, number | null>();
+  const nivelFcellsByVendor = new Map<string, string | null>();
+  const tierPercentageFcellsByVendor = new Map<string, number | null>();
   for (const vendedorId of vendedorIds) {
     const employeeLevels = levels.get(vendedorId);
     const nivelContratos = employeeLevels?.nivelContratos ?? null;
@@ -852,6 +1035,9 @@ export async function getCommissionsByVendedor(
     nivelOtrosByVendor.set(vendedorId, nivelOtros);
     tierPercentageContratosByVendor.set(vendedorId, resolveCommissionPercentage(tiers, nivelContratos, totalContratosByVendor.get(vendedorId) ?? 0));
     tierPercentageOtrosByVendor.set(vendedorId, resolveCommissionPercentage(tiers, nivelOtros, totalOtrosByVendor.get(vendedorId) ?? 0));
+    const nivelFcells = employeeLevels?.nivelFcells ?? null;
+    nivelFcellsByVendor.set(vendedorId, nivelFcells);
+    tierPercentageFcellsByVendor.set(vendedorId, resolveCommissionPercentage(tiers, nivelFcells, totalFcellsByVendor.get(vendedorId) ?? 0));
   }
 
   const ctx: VendorTierContext = {
@@ -861,6 +1047,9 @@ export async function getCommissionsByVendedor(
     nivelOtrosByVendor,
     totalOtrosByVendor,
     tierPercentageOtrosByVendor,
+    nivelFcellsByVendor,
+    totalFcellsByVendor,
+    tierPercentageFcellsByVendor,
   };
 
   const groups = new Map<string, VendedorCommissionGroup>();
@@ -875,6 +1064,7 @@ export async function getCommissionsByVendedor(
       tierPercentage,
       hasCompleteDocs(contract),
       legacyMatches.get(contract.netsuite_id)?.id_contrato ?? null,
+      legacyMatches.get(contract.netsuite_id)?.folio ?? null,
       anualidadBonusPerYear(month, year, servicesByContract.get(contract.netsuite_id) ?? []),
       (distinctYears) => anualidadPaidYears(distinctYears, month, year),
     );
@@ -889,17 +1079,30 @@ export async function getCommissionsByVendedor(
     group.total_commission = (group.total_commission ?? 0) + contractCommission.total_commission!;
   }
 
-  for (const otros of displayOtros) {
-    const tierPercentage = tierPercentageOtrosByVendor.get(otros.vendedor_id) ?? null;
-    const otrosCommission = buildOtrosContratoCommission(otros, tierPercentage);
+  for (const sale of displayFcells) {
+    const group = getOrCreateGroup(groups, sale.vendedor_id ?? SIN_VENDEDOR_ID, sale.vendedor_id ? sale.vendedor_nombre : SIN_VENDEDOR_NOMBRE, ctx);
+    const fcellsCommission = buildFcellsCommission(sale, sale.vendedor_id ? (tierPercentageFcellsByVendor.get(sale.vendedor_id) ?? null) : null);
+    group.fcells.push(fcellsCommission);
+    group.fcells_count += 1;
+    group.fcells_commission = (group.fcells_commission ?? 0) + fcellsCommission.tier_commission!;
+    group.total_commission = (group.total_commission ?? 0) + fcellsCommission.tier_commission!;
+  }
 
+  for (const otros of displayOtros) {
     const group = getOrCreateGroup(groups, otros.vendedor_id, otros.vendedor_nombre, ctx);
+    // Never null here - see the comment above the contracts loop.
+    const otrosCommission = buildOtrosContratoCommission(otros, tierPercentageOtrosByVendor.get(otros.vendedor_id) ?? null);
     group.otros_contratos.push(otrosCommission);
     group.otros_contratos_count += 1;
-    // Never null here - see the comment above the contracts loop.
     group.otros_contratos_commission = (group.otros_contratos_commission ?? 0) + otrosCommission.tier_commission!;
     group.total_commission = (group.total_commission ?? 0) + otrosCommission.tier_commission!;
   }
 
-  return Array.from(groups.values()).sort((a, b) => (a.vendedor_nombre ?? '').localeCompare(b.vendedor_nombre ?? ''));
+  const sinVendedor = groups.get(SIN_VENDEDOR_ID);
+  if (sinVendedor) sinVendedor.total_ventas_fcells_periodo = sinVendedor.fcells.reduce((sum, sale) => sum + (sale.monto ?? 0), 0);
+
+  // "Sin vendedor" goes last.
+  return Array.from(groups.values()).sort(
+    (a, b) => Number(a.vendedor_id === SIN_VENDEDOR_ID) - Number(b.vendedor_id === SIN_VENDEDOR_ID) || (a.vendedor_nombre ?? '').localeCompare(b.vendedor_nombre ?? ''),
+  );
 }

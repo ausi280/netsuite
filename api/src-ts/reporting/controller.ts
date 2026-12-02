@@ -1,3 +1,4 @@
+import { FCELLS_SUBSIDIARY_ID } from '../services/fcellsInvoiceLineSyncService';
 import type { Request, Response } from 'express';
 import knex from '../db/connection';
 import { getEntityConfig, listEntityConfigs } from './entityRegistry';
@@ -21,11 +22,12 @@ import { isPostventaAllowed } from './postventaController';
 import { isLogisticaReportAllowed } from './logisticaReportController';
 import { isAdministracionAllowed } from './administracionController';
 import { isMedicosArgentinaAllowed } from './medicosArgentinaController';
+import { isAreaCommissionsAllowed } from './areaCommissionsController';
 import { isChargeAllowed } from './paymentsChargeController';
-import { isSensitiveActionAllowed } from './auth/sensitiveActions';
+import { isDomiciliacionReportAllowed, isSensitiveActionAllowed } from './auth/sensitiveActions';
 import { resolveSelfVendedorId } from './commissionsRepository';
 import { resolveCommercialScope } from './commercialScope';
-import { resolveSelfCobradorDuenoId, resolveSelfCobradorDuenoSubsidiarias } from './cobranzaCommissionsRepository';
+import { resolveCobranzaContractSubsidiarias, resolveSelfCobradorDuenoId, resolveSelfCobradorDuenoSubsidiarias } from './cobranzaCommissionsRepository';
 import { isAsistenciaCompanyAllowed } from './asistenciaController';
 import { resolveManagerId } from './asistenciaRepository';
 
@@ -45,6 +47,10 @@ function isEntityAllowed(permissions: UserPermissions, config: EntityConfig): bo
 
 interface EntityAccess {
   allowed: boolean;
+  /** Contratos reached only through cobranza access (resolveCobranzaContractsAccess) - list and
+   * contract view only: no CSV export, no factura columns (and, outside this file, no dossier edit,
+   * notes or commissions). */
+  limited: boolean;
   /** Only ever set for a 'payments' self cobrador/dueño (null otherwise, meaning "use
    * subsidiaryRestrictionFor(permissions) as usual") - the real subsidiaria(s) where that employee
    * has contracts (resolveSelfCobradorDuenoSubsidiarias), NOT permissions.allowedSubsidiaries -
@@ -62,14 +68,37 @@ interface EntityAccess {
  * listEntityRows adds to the 'payments' response) stays gated by the plain explicit 'payments' grant
  * only - a self cobrador/dueño can look, not charge. */
 async function resolveEntityAccess(permissions: UserPermissions, config: EntityConfig, email: string | null): Promise<EntityAccess> {
-  if (isEntityAllowed(permissions, config)) return { allowed: true, selfSubsidiarias: null };
-  if (config.key !== 'payments') return { allowed: false, selfSubsidiarias: null };
+  if (isEntityAllowed(permissions, config)) return { allowed: true, selfSubsidiarias: null, limited: false };
+  if (config.key === 'contracts') {
+    const cobranza = await resolveCobranzaContractsAccess(permissions, email);
+    return { allowed: cobranza.allowed, selfSubsidiarias: cobranza.subsidiarias, limited: cobranza.allowed };
+  }
+  if (config.key !== 'payments') return { allowed: false, selfSubsidiarias: null, limited: false };
 
   const selfId = await resolveSelfCobradorDuenoId(knex, email);
-  if (!selfId) return { allowed: false, selfSubsidiarias: null };
+  if (!selfId) return { allowed: false, selfSubsidiarias: null, limited: false };
 
   const subsidiarias = await resolveSelfCobradorDuenoSubsidiarias(knex, selfId);
-  return { allowed: true, selfSubsidiarias: subsidiarias.size > 0 ? subsidiarias : null };
+  return { allowed: true, selfSubsidiarias: subsidiarias.size > 0 ? subsidiarias : null, limited: false };
+}
+
+/**
+ * Contratos for cobranza: whoever can open Comisiones de cobranza (its 'cobranza_commissions' grant,
+ * or a self cobrador/dueño - same two-way gate as loadCobranzaCommissionsData) may see the contract
+ * list, a contract's view and its estado de cuenta without the 'contracts' grant - and nothing else
+ * in Contratos (no export, edit, notes or commissions). Scoped to the grant's own subsidiaries, or
+ * for a self cobrador/dueño to the subsidiaria(s) of their own cobranza (resolveCobranzaContractSubsidiarias
+ * - an empty set there means they see no contracts, never all of them).
+ */
+export async function resolveCobranzaContractsAccess(
+  permissions: UserPermissions | undefined,
+  email: string | null,
+): Promise<{ allowed: boolean; subsidiarias: Set<string> | null }> {
+  if (!permissions) return { allowed: false, subsidiarias: null };
+  if (isCobranzaCommissionsFullAccessAllowed(permissions)) return { allowed: true, subsidiarias: subsidiaryRestrictionFor(permissions) };
+  const selfId = await resolveSelfCobradorDuenoId(knex, email);
+  if (!selfId) return { allowed: false, subsidiarias: null };
+  return { allowed: true, subsidiarias: await resolveCobranzaContractSubsidiarias(knex, selfId) };
 }
 
 /** Same "can this caller reach commissions" check as isCommissionsFullAccessAllowed + the
@@ -108,20 +137,25 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
   // both an explicit grant and self-access just uses their real grant's (differently-scoped)
   // restriction, same as resolveEntityAccess's own explicit-grant-wins ordering.
   const includeSelfPayments = Boolean(selfCobradorDuenoId) && !explicitConfigs.some((c) => c.key === 'payments');
+  // Contratos through cobranza access only (see resolveCobranzaContractsAccess) - a limited tile.
+  const contractsLimited = canAccessCobranzaCommissions && !explicitConfigs.some((c) => c.key === 'contracts');
 
-  const [explicitData, selfPaymentsData, canAccessCommissions, canAccessWorkPlan, asistenciaManagerId] = await Promise.all([
+  const [explicitData, selfPaymentsData, limitedContractsData, canAccessCommissions, canAccessWorkPlan, asistenciaManagerId] = await Promise.all([
     getEntitySummaries(knex, explicitConfigs, subsidiaryRestrictionFor(permissions)),
     includeSelfPayments
       ? resolveSelfCobradorDuenoSubsidiarias(knex, selfCobradorDuenoId!).then((subsidiarias) =>
           getEntitySummaries(knex, [getEntityConfig('payments')!], subsidiarias.size > 0 ? subsidiarias : null),
         )
       : Promise.resolve([]),
+    contractsLimited
+      ? resolveCobranzaContractsAccess(permissions, email).then((a) => getEntitySummaries(knex, [getEntityConfig('contracts')!], a.subsidiarias))
+      : Promise.resolve([]),
     resolveCanAccessCommissions(permissions, email),
     resolveCanAccessWorkPlan(req),
     // Reporte Asistencia: managers get their own team automatically (no grant needed).
     isAsistenciaCompanyAllowed(permissions) ? Promise.resolve(null) : resolveManagerId(knex, { oid: req.auditUser?.oid ?? null, email }).catch(() => null),
   ]);
-  const data = [...explicitData, ...selfPaymentsData];
+  const data = [...explicitData, ...selfPaymentsData, ...limitedContractsData];
   res.status(200).json({
     success: true,
     data,
@@ -133,13 +167,18 @@ export async function listEntitySummaries(req: Request, res: Response): Promise<
     canAccessCrm: canAccessWorkPlan,
     canAccessProspectos: isProspectosAllowed(permissions),
     canAccessCobranzaCommissions,
+    // Contratos visible only through cobranza access: list, contract view and estado de cuenta.
+    contractsLimited,
     canAccessPostventa: isPostventaAllowed(permissions),
     canAccessLogisticaReporte: isLogisticaReportAllowed(permissions),
     canAccessAdministracion: isAdministracionAllowed(permissions),
     canAccessMedicosArgentina: isMedicosArgentinaAllowed(permissions),
+    canAccessAreaCommissions: isAreaCommissionsAllowed(permissions),
     canAccessAsistencia: isAsistenciaCompanyAllowed(permissions) || asistenciaManagerId !== null,
     // "Descuentos por años" - named-people allowlist only, not implied by isAdmin (see sensitiveActions.ts).
     canManagePricing: isSensitiveActionAllowed(email),
+    // Cobranza · Domiciliación por cliente - same named-people allowlist.
+    canAccessDomiciliacion: isDomiciliacionReportAllowed(email),
   });
 }
 
@@ -182,7 +221,7 @@ export async function listEntityRows(req: Request, res: Response): Promise<void>
           : entityKey === 'otros-contratos'
             ? await getEnrichedOtrosContratoRows(knex, { page, pageSize, search, sortBy, sortDir, subsidiary, dateFrom, dateTo }, restrictSubsidiaries)
             : entityKey === 'fcells-contratos'
-              ? await getEnrichedFcellsContratoRows(knex, { page, pageSize, search, sortBy, sortDir, subsidiary }, restrictSubsidiaries)
+              ? await getEnrichedFcellsContratoRows(knex, { page, pageSize, search, sortBy, sortDir, subsidiary, dateFrom, dateTo }, restrictSubsidiaries)
               : await getPagedRows(
                   knex,
                   config,
@@ -192,7 +231,7 @@ export async function listEntityRows(req: Request, res: Response): Promise<void>
                 );
 
   // Contratos' optional "factura inicial" columns (same as Reporte Contratos' checkbox).
-  if (isContracts && factura === '1') await addContractFacturaColumns(knex, getLegacyDb(), result.data);
+  if (isContracts && factura === '1' && !access.limited) await addContractFacturaColumns(knex, getLegacyDb(), result.data);
 
   // Only meaningful for 'payments' - whether this caller may actually charge (the "Cobrar" button/
   // chargeDomiciledRoute), as opposed to merely viewing the list (which a self cobrador/dueño may
@@ -259,7 +298,18 @@ export async function listSubsidiaryOptions(req: Request, res: Response): Promis
   // (same table + column, and already has a working subsidiaryColumn) to get the real distinct
   // set instead of nothing.
   const optionsConfig = entityKey === 'vendor-transactions' ? getEntityConfig('vendors')! : config;
-  const data = await getSubsidiaryOptions(knex, optionsConfig, access.selfSubsidiarias ?? subsidiaryRestrictionFor(permissions));
+  const restrict = access.selfSubsidiarias ?? subsidiaryRestrictionFor(permissions);
+  const data = await getSubsidiaryOptions(knex, optionsConfig, restrict);
+
+  // The commissions report (?scope=commissions on contracts) also pays Otros Contratos and FCells
+  // sales - offer their subsidiarias too, or FCells (no regular contracts) never shows up.
+  if (entityKey === 'contracts' && req.query.scope === 'commissions') {
+    const otros = await getSubsidiaryOptions(knex, getEntityConfig('otros-contratos')!, restrict);
+    const fcells = restrict === null || restrict.has(FCELLS_SUBSIDIARY_ID) ? [FCELLS_SUBSIDIARY_ID] : [];
+    const merged = Array.from(new Set([...data, ...otros, ...fcells])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    res.status(200).json({ success: true, data: merged });
+    return;
+  }
   res.status(200).json({ success: true, data });
 }
 
@@ -283,6 +333,11 @@ export async function exportEntityRows(req: Request, res: Response): Promise<voi
   const access = await resolveEntityAccess(permissions, config, req.auditUser?.username ?? null);
   if (!access.allowed) {
     res.status(403).json({ success: false, message: 'No tienes permiso para ver este reporte.' });
+    return;
+  }
+
+  if (access.limited) {
+    res.status(403).json({ success: false, message: 'No tienes permiso para exportar este reporte.' });
     return;
   }
 
@@ -326,7 +381,7 @@ export async function exportEntityRows(req: Request, res: Response): Promise<voi
         : isOtrosContratos
           ? buildOtrosContratoExportQuery(knex, { search, sortBy, sortDir, subsidiary, dateFrom, dateTo }, restrictSubsidiaries)
           : isFcellsContratos
-            ? buildFcellsContratoExportQuery(knex, { search, sortBy, sortDir, subsidiary }, restrictSubsidiaries)
+            ? buildFcellsContratoExportQuery(knex, { search, sortBy, sortDir, subsidiary, dateFrom, dateTo }, restrictSubsidiaries)
             : isPayments
               ? buildPaymentsExportQuery(knex, { search, subsidiary, dateFrom, dateTo }, restrictSubsidiaries, paymentsColumns)
               : buildExportQuery(

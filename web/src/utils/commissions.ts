@@ -55,3 +55,12 @@ export function sumOtrosContratosByCurrency(groups: Array<Pick<VendedorCommissio
     (o) => o.tier_commission,
   );
 }
+
+/** FCells sales - their own payout, on their own tier (nivel_fcells), never blended with Otros Contratos. */
+export function sumFcellsByCurrency(groups: Array<Pick<VendedorCommissionGroup, 'fcells'>>): CommissionCurrencyTotal[] {
+  return sumByCurrency<OtrosContratoCommission>(
+    groups.flatMap((g) => g.fcells),
+    (o) => o.moneda,
+    (o) => o.tier_commission,
+  );
+}

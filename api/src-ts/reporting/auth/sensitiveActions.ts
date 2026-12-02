@@ -11,3 +11,14 @@ const SENSITIVE_ACTION_EMAILS = new Set(['consultor.isidro.aguirre@cryoholdco.co
 export function isSensitiveActionAllowed(email: string | null | undefined): boolean {
   return Boolean(email && SENSITIVE_ACTION_EMAILS.has(email.trim().toLowerCase()));
 }
+
+/**
+ * Who can VIEW the Domiciliación por cliente report (domiciliacionController.ts): the people above
+ * plus these. Viewing only - charging from that report still needs isSensitiveActionAllowed (via
+ * isChargeAllowed), so anyone listed only here sees the report without the "Domiciliar" button.
+ */
+const DOMICILIACION_REPORT_VIEWERS = new Set(['martha.leyva@cryoholdco.com']);
+
+export function isDomiciliacionReportAllowed(email: string | null | undefined): boolean {
+  return isSensitiveActionAllowed(email) || Boolean(email && DOMICILIACION_REPORT_VIEWERS.has(email.trim().toLowerCase()));
+}

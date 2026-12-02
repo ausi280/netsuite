@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchBlob } from './apiClient';
-import type { ApiSuccess, CrmAuditEntry, WorkPlanCatalogOption, WorkPlanVendedor } from './types';
+import type { ApiSuccess, CrmAuditEntry, WorkPlanCatalogOption, WorkPlanTeamRow, WorkPlanVendedor } from './types';
 
 // CRM leads (M2) - see api/src-ts/reporting/crmLeadsController.ts.
 
@@ -354,4 +354,206 @@ export function addDays(fecha: string, n: number): string {
   const d = new Date(`${fecha}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------- historia clínica (M4)
+
+export type Titular = 't1' | 't2';
+
+export interface HcQuestion {
+  id: string;
+  texto: string;
+}
+
+export interface HcSection {
+  id: string;
+  titulo: string;
+  intro?: string;
+  detalle?: string;
+  soloMadre?: boolean;
+  preguntas: HcQuestion[];
+}
+
+export interface HcForm {
+  version: string;
+  notas: string[];
+  detalle_default: string;
+  grupos_sanguineos: string[];
+  secciones: HcSection[];
+}
+
+export interface HcAnswer {
+  r: 'Sí' | 'No';
+  d?: string;
+}
+
+export interface ClinicalHistory {
+  titular: Titular;
+  form_version: string;
+  nombre: string;
+  fecha_nacimiento: string | null;
+  grupo_sanguineo: string | null;
+  respuestas: Record<string, HcAnswer>;
+  afirmativas: number;
+  notas: string | null;
+  modo: 'asesor' | 'link';
+  firmada: boolean;
+  firmada_at: string | null;
+  firmada_via: string | null;
+  updated_at: string;
+  updated_by_email: string | null;
+}
+
+export interface LeadHc {
+  histories: Partial<Record<Titular, ClinicalHistory>>;
+  links: Partial<Record<Titular, { expires_at: string; created_at: string }>>;
+  es_cliente: boolean;
+  titulares: { t1: string; t2: string | null };
+}
+
+export interface HcInput {
+  nombre: string;
+  fecha_nacimiento: string | null;
+  grupo_sanguineo: string | null;
+  respuestas: Record<string, HcAnswer>;
+  notas: string | null;
+  firma?: string | null;
+}
+
+export async function fetchHcForm(token: string | null, titular: Titular): Promise<HcForm> {
+  return (await apiFetch<ApiSuccess<HcForm>>(`/reports/crm/hc/form?titular=${titular}`, { token })).data;
+}
+
+export async function fetchLeadHc(token: string | null, leadId: number): Promise<LeadHc> {
+  return (await apiFetch<ApiSuccess<LeadHc>>(`/reports/crm/leads/${leadId}/hc`, { token })).data;
+}
+
+export async function saveLeadHc(token: string | null, leadId: number, titular: Titular, input: HcInput): Promise<{ created: boolean; firmaRetirada: boolean; firmada: boolean }> {
+  return (await apiFetch<ApiSuccess<{ created: boolean; firmaRetirada: boolean; firmada: boolean }>>(`/reports/crm/leads/${leadId}/hc/${titular}`, json(token, 'PUT', input))).data;
+}
+
+export async function createHcLink(token: string | null, leadId: number, titular: Titular): Promise<{ path: string; expires_at: string }> {
+  return (await apiFetch<ApiSuccess<{ path: string; expires_at: string }>>(`/reports/crm/leads/${leadId}/hc/${titular}/link`, json(token, 'POST', {}))).data;
+}
+
+export async function fetchHcSignature(token: string | null, leadId: number, titular: Titular): Promise<Blob> {
+  return apiFetchBlob(`/reports/crm/leads/${leadId}/hc/${titular}/firma`, { token });
+}
+
+// The client's link - public, no sign-in (see the API's buildPublicRouter).
+export interface PublicHc {
+  form: HcForm;
+  titular: Titular;
+  nombre: string;
+  firma_requerida: boolean;
+  previo: { fecha_nacimiento: string | null; grupo_sanguineo: string | null; respuestas: Record<string, HcAnswer>; notas: string | null } | null;
+}
+
+export async function fetchPublicHc(linkToken: string): Promise<PublicHc> {
+  return (await apiFetch<ApiSuccess<PublicHc>>(`/public/hc/${encodeURIComponent(linkToken)}`, { token: null })).data;
+}
+
+export async function submitPublicHc(linkToken: string, input: HcInput): Promise<void> {
+  await apiFetch(`/public/hc/${encodeURIComponent(linkToken)}`, json(null, 'POST', input));
+}
+
+// ---------------------------------------------------------------- dashboard de leads (M5)
+
+export interface AsesorStats {
+  key: number;
+  akey: string;
+  vendedor: string;
+  leads_activos: number;
+  online: number;
+  offline: number;
+  tareas_por_prospecto: number | null;
+  sin_tarea: number;
+  vencidas: number;
+  por_vencer: number;
+  al_dia: number;
+  fpp_vencida: number;
+  captados: number;
+  convertidos: number;
+  conversion: number | null;
+  ventas: number;
+  monto: number;
+  dias_mediana: number | null;
+  dias_promedio: number | null;
+}
+
+export interface LeadsDashboardData {
+  totals: AsesorStats;
+  offline_por_tipo: Array<{ tipo: string; n: number }>;
+  por_asesor: AsesorStats[];
+  vencidas: Array<{ source: 'anterior' | 'nuevo'; ref: string; lead_id: number | null; nombre: string; vendedor: string; desde: string }>;
+  ventas_por_canal: Array<{ tipo_canal: string; online: boolean; ventas: number; monto: number; items: Array<{ source: 'anterior' | 'nuevo'; ref: string; lead_id: number | null; nombre: string; vendedor: string; fecha: string; monto: number | null }> }>;
+  por_crm: { anterior: number; nuevo: number };
+  legacy_ok: boolean;
+}
+
+/** The caller's own scope (CRM). */
+export async function fetchCrmDashboard(token: string | null, from: string, to: string): Promise<LeadsDashboardData> {
+  return (await apiFetch<ApiSuccess<LeadsDashboardData>>(`/reports/crm/dashboard?${new URLSearchParams({ from, to })}`, { token })).data;
+}
+
+/** Whole company (Reporte Comercial). */
+export async function fetchComercialDashboard(token: string | null, from: string, to: string): Promise<LeadsDashboardData> {
+  return (await apiFetch<ApiSuccess<LeadsDashboardData>>(`/reports/comercial/dashboard?${new URLSearchParams({ dateFrom: from, dateTo: to })}`, { token })).data;
+}
+
+export type DrillMetric = 'activos' | 'online' | 'offline' | 'sin_tarea' | 'con_tarea' | 'vencidas' | 'al_dia' | 'fpp_vencida' | 'captados' | 'convertidos' | 'ventas';
+export interface DrillQuery {
+  metric: DrillMetric;
+  tipo?: string;
+  asesor?: string;
+}
+export interface DrillRow {
+  source: 'anterior' | 'nuevo';
+  ref: string;
+  lead_id: number | null;
+  nombre: string;
+  vendedor: string;
+  tipo_canal: string;
+  online: boolean;
+  captura?: string;
+  fpp?: string | null;
+  estatus?: 'sin_tarea' | 'vencida' | 'por_vencer' | 'al_dia' | null;
+  proxima?: string | null;
+  hechas?: number;
+  convertido?: boolean;
+  fecha?: string;
+  monto?: number | null;
+  dias?: number | null;
+}
+
+/** The leads (or sales) behind one dashboard number. */
+export async function fetchDashboardLeads(token: string | null, kind: 'crm' | 'comercial', from: string, to: string, q: DrillQuery): Promise<{ rows: DrillRow[]; legacy_ok: boolean }> {
+  const p = new URLSearchParams(kind === 'crm' ? { from, to } : { dateFrom: from, dateTo: to });
+  p.set('metric', q.metric);
+  if (q.tipo) p.set('tipo', q.tipo);
+  if (q.asesor) p.set('asesor', q.asesor);
+  const path = kind === 'crm' ? '/reports/crm/dashboard/leads' : '/reports/comercial/dashboard/leads';
+  return (await apiFetch<ApiSuccess<{ rows: DrillRow[]; legacy_ok: boolean }>>(`${path}?${p}`, { token })).data;
+}
+
+// ---------------------------------------------------------------- metas del equipo
+
+export interface TeamGoalsRow extends WorkPlanTeamRow {
+  puesto: string | null;
+  set_by_nombre: string | null;
+}
+export interface TeamGoalsResponse {
+  success: true;
+  data: TeamGoalsRow[];
+  /** Gerente / Dirección: can change the metas. */
+  canEdit: boolean;
+  /** Whole-company viewers only: CORE sales by sellers without a meta (franquicias, comisionistas /
+   * "por definir") - they count toward the team's facturado general. null = not applicable. */
+  sinMeta?: Array<{ ejecutivo: string; tipo: 'comisionista' | 'franquicia'; zonas: string[]; unidades: number; monto: number }> | null;
+  legacyOk: boolean;
+  today: string;
+}
+
+export async function fetchTeamGoals(token: string | null, month: number, year: number): Promise<TeamGoalsResponse> {
+  return apiFetch<TeamGoalsResponse>(`/reports/crm/metas?${new URLSearchParams({ month: String(month), year: String(year) })}`, { token });
 }

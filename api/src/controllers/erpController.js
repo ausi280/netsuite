@@ -16,6 +16,10 @@ const SERVICE_FECHA_FIELDS = [
   { param: 'fechaProcesamientoTejido', tipo: '2', label: 'Tejido' },
 ];
 
+// custrecord_cryo_sexo is a list field (customlist5147 "Sexo": H = Hombre, M = Mujer) - NetSuite
+// stores the option's internal id, not the letter.
+const SEXO_LIST_IDS = { H: '1', M: '2' };
+
 class ErpController {
 
   constructor() {
@@ -136,6 +140,14 @@ class ErpController {
 
       const trimmedEspecimenNombre = typeof especimenNombre === 'string' ? especimenNombre.trim() : '';
 
+      // sexo: "H" (hombre) or "M" (mujer), case-insensitive. Anything else is rejected rather than
+      // ignored, so a typo never looks like a successful update.
+      const hasSexo = req.body.sexo !== undefined && req.body.sexo !== null && req.body.sexo !== '';
+      const sexo = hasSexo ? String(req.body.sexo).trim().toUpperCase() : null;
+      if (hasSexo && !SEXO_LIST_IDS[sexo]) {
+        return res.status(400).json({ success: false, message: '"sexo" must be "H" (hombre) or "M" (mujer).' });
+      }
+
       // Per-service processing dates (custrecord_cryo_fecha_procesoserv lives on each
       // customrecord_cryo_servicios row, not on the contract) - Sangre and Tejido are processed on
       // different days, so each is optional and only the ones sent are written.
@@ -148,10 +160,10 @@ class ErpController {
         return res.status(400).json({ success: false, message: `"${badFecha.param}" must be a "YYYY-MM-DD" date.` });
       }
 
-      if (!fechaNacimiento && !fechaColecta && !trimmedEspecimenNombre && serviceFechas.length === 0) {
+      if (!fechaNacimiento && !fechaColecta && !trimmedEspecimenNombre && !sexo && serviceFechas.length === 0) {
         return res.status(400).json({
           success: false,
-          message: 'Provide at least one of "fechaNacimiento", "fechaColecta" (or "fechaProcesamiento"), "especimenNombre", "fechaProcesamientoSangre" or "fechaProcesamientoTejido" to update.',
+          message: 'Provide at least one of "fechaNacimiento", "fechaColecta" (or "fechaProcesamiento"), "sexo", "especimenNombre", "fechaProcesamientoSangre" or "fechaProcesamientoTejido" to update.',
         });
       }
 
@@ -232,8 +244,14 @@ class ErpController {
         }
       }
 
-      if (Object.keys(updated).length > 0) {
-        await this.#updateRecordWithRetry('customrecord1184', resolved.id, updated);
+      const contractPatch = { ...updated };
+      if (sexo) {
+        contractPatch.custrecord_cryo_sexo = { id: SEXO_LIST_IDS[sexo] };
+        updated.custrecord_cryo_sexo = sexo;
+      }
+
+      if (Object.keys(contractPatch).length > 0) {
+        await this.#updateRecordWithRetry('customrecord1184', resolved.id, contractPatch);
       }
 
       let especimenUpdated = null;

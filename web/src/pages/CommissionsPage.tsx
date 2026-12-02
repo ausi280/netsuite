@@ -11,7 +11,7 @@ import { useEntities } from '../hooks/useEntities';
 import { useSubsidiaryOptions } from '../hooks/useSubsidiaryOptions';
 import { subsidiaryLabel } from '../config/subsidiaries';
 import { currencyLabel, KNOWN_CURRENCY_IDS } from '../config/currencies';
-import { formatCommissionAmount, sumContractsByCurrency, sumOtrosContratosByCurrency } from '../utils/commissions';
+import { formatCommissionAmount, sumContractsByCurrency, sumFcellsByCurrency, sumOtrosContratosByCurrency } from '../utils/commissions';
 import { fetchCommissionsExportCsv, fetchCommissionsPdf } from '../api/reportsApi';
 import { useApiToken } from '../auth/useApiToken';
 import { downloadBlob } from '../utils/downloadBlob';
@@ -80,13 +80,16 @@ export function CommissionsPage() {
   // Defaults true so nothing looks redacted while the request is still in flight - the real value
   // always arrives before `data` does, so this default is never actually shown with real rows.
   const canSeeAmounts = result?.canSeeAmounts ?? true;
-  const { data: subsidiaryOptions } = useSubsidiaryOptions('contracts', { enabled: hasContractsAccess });
+  const { data: subsidiaryOptions } = useSubsidiaryOptions('contracts', { enabled: hasContractsAccess, scope: 'commissions' });
 
   const summary = useMemo(() => {
     if (!data) return null;
     const contractsCount = data.reduce((sum, group) => sum + group.contracts_count, 0);
     const otrosContratosCount = data.reduce((sum, group) => sum + group.otros_contratos_count, 0);
+    const fcellsCount = data.reduce((sum, group) => sum + group.fcells_count, 0);
     return {
+      fcellsCount,
+      fcellsTotalsByCurrency: sumFcellsByCurrency(data),
       vendedoresCount: data.length,
       contractsCount,
       otrosContratosCount,
@@ -290,6 +293,12 @@ export function CommissionsPage() {
               <span className={styles.summaryLabel}>otros contratos</span>
             </div>
           ) : null}
+          {summary.fcellsCount > 0 ? (
+            <div className={styles.summaryStat}>
+              <span className={styles.summaryValue}>{summary.fcellsCount}</span>
+              <span className={styles.summaryLabel}>fcells</span>
+            </div>
+          ) : null}
           <div className={styles.summaryDivider} />
           {summary.contractsTotalsByCurrency.map(({ currency: curr, total }) => (
             <div className={styles.summaryStat} key={`contratos-${curr ?? 'sin-moneda'}`}>
@@ -301,6 +310,12 @@ export function CommissionsPage() {
             <div className={styles.summaryStat} key={`otros-${curr ?? 'sin-moneda'}`}>
               <span className={styles.summaryValue}>{formatCommissionAmount(total, curr)}</span>
               <span className={styles.summaryLabel}>comisión otros contratos {curr ? `(${currencyLabel(curr)})` : ''}</span>
+            </div>
+          ))}
+          {summary.fcellsTotalsByCurrency.map(({ currency: curr, total }) => (
+            <div className={styles.summaryStat} key={`fcells-${curr ?? 'sin-moneda'}`}>
+              <span className={styles.summaryValue}>{formatCommissionAmount(total, curr)}</span>
+              <span className={styles.summaryLabel}>comisión fcells {curr ? `(${currencyLabel(curr)})` : ''}</span>
             </div>
           ))}
         </div>

@@ -165,14 +165,20 @@ export function LeadsPage() {
           </p>
         </div>
         <div className={headStyles.actions}>
+          <Link to="/crm/dashboard" className={headStyles.actionButton}>
+            Dashboard
+          </Link>
           <Link to="/crm/tareas" className={headStyles.actionButton}>
-            📋 Tareas
+            Tareas
           </Link>
           <Link to="/crm/calendario" className={headStyles.actionButton}>
-            📅 Calendario
+            Calendario
+          </Link>
+          <Link to="/crm/metas" className={headStyles.actionButton}>
+            Metas
           </Link>
           <button type="button" className={headStyles.actionButton} onClick={handleExport} disabled={exporting}>
-            {exporting ? 'Generando...' : '⬇ Excel'}
+            {exporting ? 'Generando...' : 'Excel'}
           </button>
           <button type="button" className={pageStyles.primaryButton} onClick={() => setCreating(true)} disabled={!m}>
             + Alta de lead
@@ -183,9 +189,9 @@ export function LeadsPage() {
       <AlertsBar onSinTarea={() => patch({ tarea: 'sin', etapas: [...ACTIVE_STAGES] })} onVencidas={() => navigate('/crm/tareas')} />
 
       <div className={styles.toolbar}>
-        <input className={`${pageStyles.input} ${styles.search}`} placeholder="🔍 Nombre, teléfono, correo o folio (titular 1 o 2)" value={filters.q} onChange={(e) => patch({ q: e.target.value })} />
+        <input className={`${pageStyles.input} ${styles.search}`} placeholder="Nombre, teléfono, correo o folio (titular 1 o 2)" value={filters.q} onChange={(e) => patch({ q: e.target.value })} />
         <button type="button" className={pageStyles.secondaryButton} onClick={() => setMoreOpen((o) => !o)}>
-          ⚙ Más filtros{activeExtra ? ` (${activeExtra})` : ''}
+          Más filtros{activeExtra ? ` (${activeExtra})` : ''}
         </button>
         <button type="button" className={pageStyles.secondaryButton} onClick={() => patch({ ...defaultFilters(), servicios: filters.servicios })}>
           Limpiar
@@ -299,7 +305,7 @@ export function LeadsPage() {
 
       <div className={styles.summary}>
         <b>{data?.total ?? 0} folios</b>
-        {filters.servicios.length ? <span>· Servicios: {filters.servicios.join(', ')} 📌</span> : null}
+        {filters.servicios.length ? <span>· Servicios: {filters.servicios.join(', ')}</span> : null}
         {isFetching && !isLoading ? <span>· actualizando...</span> : null}
         <span style={{ flex: 1 }} />
         <span>
@@ -457,7 +463,7 @@ export function LeadsPage() {
                   </div>
                   <div className={styles.cardName}>{l.t1_nombre}</div>
                   <div className={styles.muted}>
-                    📞 {l.telefono_t1} · <FppCell l={l} today={today} />
+                    {l.telefono_t1} · <FppCell l={l} today={today} />
                   </div>
                   <div className={styles.muted} style={{ marginTop: 4 }}>
                     <NextTask l={l} />
